@@ -1,0 +1,71 @@
+{
+  "name": "@deepzide/contable",
+  "version": "1.0.0-rc.1",
+  "description": "Cliente de TypeScript y JavaScript del conector del Servicio de Contabilidad DeepZide (contrato contable-conector-v1).",
+  "license": "Apache-2.0",
+  "author": {
+    "name": "Roger Díaz Viamonte",
+    "email": "254927039+rogerdv0008@users.noreply.github.com",
+    "url": "https://github.com/rogerdv0008"
+  },
+  "contributors": [
+    {
+      "name": "DeepZide",
+      "url": "https://github.com/deepzide"
+    }
+  ],
+  "keywords": [
+    "deepzide",
+    "contabilidad",
+    "accounting",
+    "erp",
+    "cfe",
+    "facturacion-electronica",
+    "sdk"
+  ],
+  "homepage": "https://github.com/deepzide/deepzide-contable-node#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/deepzide/deepzide-contable-node.git"
+  },
+  "bugs": {
+    "url": "https://github.com/deepzide/deepzide-contable-node/issues"
+  },
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist",
+    "NOTICE",
+    "CHANGELOG.md"
+  ],
+  "sideEffects": false,
+  "engines": {
+    "node": ">=20.19"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "rm -rf dist && tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.test.json --noEmit",
+    "lint": "biome check .",
+    "format": "biome format --write .",
+    "pretest": "rm -rf .test-build && tsc -p tsconfig.test.json",
+    "test": "node --test --test-reporter=spec .test-build/test/*.test.js",
+    "prepublishOnly": "npm run build"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.10",
+    "@types/node": "20.19.43",
+    "typescript": "7.0.2",
+    "yaml": "2.9.1"
+  }
+}

@@ -1,0 +1,418 @@
+/** The client: token, headers, idempotency, JSON, retries, errors and cursor pages. */
+
+import assert from "node:assert/strict";
+import { describe, test } from "node:test";
+
+import {
+  AuthenticationError,
+  ConflictError,
+  ConnectorClient,
+  type ConnectorError,
+  type DocumentoEntrada,
+  encode,
+  LockedError,
+  NotFoundError,
+  PermissionDeniedError,
+  RateLimitedError,
+  ServerError,
+  stableKey,
+  TransportError,
+  ValidationError,
+} from "../src/index.js";
+import { BASE, bytes, collect, ENTITY, FakeFetch, harness, json, reply, TOKEN } from "./helpers.js";
+
+const DOCUMENT: DocumentoEntrada = {
+  tipo: "factura",
+  direccion: "venta",
+  fiscal: { pais: "UY", tipo_comprobante: "111", serie: "A", numero: "1", fecha_emision: "2026-11-30" },
+  tercero: { sistema: "uruframe", id_externo: "CLI-1" },
+  moneda: "UYU",
+  totales: { neto: "1000.00", impuestos: "220.00", total: "1220.00" },
+  lineas: [{ descripcion: "Ventana", cantidad: 1, precio_unitario: "1000.00", importe_neto: "1000.00" }],
+  origen: { sistema: "uruframe", id_externo: "INV-9" },
+  version_externa: 3,
+};
+
+async function rejection<T extends Error>(
+  promise: Promise<unknown>,
+  kind: abstract new (...args: never[]) => T,
+): Promise<T> {
+  try {
+    await promise;
+  } catch (error) {
+    assert.ok(error instanceof kind, `expected ${kind.name}, got ${error}`);
+    return error;
+  }
+  assert.fail(`expected ${kind.name}`);
+}
+
+describe("token", () => {
+  test("is requested once with basic auth and renewed before it expires", async () => {
+    const { client, fake, clock } = harness();
+    fake.answers.push(reply(200, []), reply(200, []), TOKEN, reply(200, []));
+
+    await client.masters.chartOfAccounts();
+    await client.masters.chartOfAccounts();
+    clock.now += (900 - 59) * 1000; // inside the renewal margin
+    await client.masters.chartOfAccounts();
+
+    assert.equal(fake.tokens.length, 2);
+    const first = fake.tokens[0];
+    assert.equal(first?.headers.Authorization, `Basic ${btoa("dzc_org_abc:dzs_secret")}`);
+    assert.equal(first?.body, "grant_type=client_credentials");
+    assert.equal(fake.api[0]?.headers.Authorization, "Bearer tok-1");
+  });
+
+  test("calls at the same time share one token request", async () => {
+    const { client, fake } = harness();
+    fake.answers.push(reply(200, []), reply(200, []));
+
+    await Promise.all([client.masters.costCenters(), client.masters.costCenters()]);
+
+    assert.equal(fake.tokens.length, 1);
+  });
+
+  test("a 401 renews the token once", async () => {
+    const { client, fake } = harness();
+    fake.answers.push(reply(401, { codigo: "NO_AUTENTICADO" }), TOKEN, reply(200, []));
+
+    assert.deepEqual(await client.masters.costCenters(), []);
+
+    fake.answers.push(reply(401, { codigo: "NO_AUTENTICADO" }), TOKEN, reply(401, { codigo: "NO_AUTENTICADO" }));
+    await rejection(client.masters.costCenters(), AuthenticationError);
+  });
+
+  test("a wrong secret is an authentication error", async () => {
+    const fake = new FakeFetch([reply(401, { error: "invalid_client", error_description: "Unknown client." })]);
+    const client = new ConnectorClient({
+      baseUrl: BASE,
+      clientId: "dzc_x",
+      clientSecret: "wrong",
+      legalEntityId: ENTITY,
+      fetch: fake.fetch,
+    });
+
+    const error = await rejection(client.masters.costCenters(), AuthenticationError);
+
+    assert.equal(error.codigo, "invalid_client");
+    assert.equal(error.message, "401 invalid_client: Unknown client.");
+    assert.equal(error.detail, "Unknown client.");
+    assert.equal(error.name, "AuthenticationError");
+  });
+
+  test("a token answer without a token is refused", async () => {
+    const fake = new FakeFetch([reply(200, { token_type: "Bearer" })]);
+    const client = new ConnectorClient({
+      baseUrl: BASE,
+      clientId: "x",
+      clientSecret: "y",
+      legalEntityId: ENTITY,
+      fetch: fake.fetch,
+    });
+
+    const error = await rejection(client.masters.costCenters(), Error);
+
+    assert.match(error.message, /without an access token/);
+  });
+});
+
+describe("documents", () => {
+  test("go with their stable key and the contract's JSON", async () => {
+    const { client, fake } = harness();
+    fake.answers.push(reply(202, { id: "d-1", estado_contable: "en_aprobacion" }));
+
+    const result = await client.documents.create(DOCUMENT);
+
+    const request = fake.api[0];
+    assert.deepEqual([request?.method, request?.url], ["POST", `${BASE}/v1/documentos`]);
+    assert.equal(request?.headers["Idempotency-Key"], "documento:uruframe:INV-9:v3");
+    assert.equal(request?.headers["DZ-Razon-Social"], ENTITY);
+    assert.equal(request?.headers["Content-Type"], "application/json");
+    assert.match(request?.headers["User-Agent"] ?? "", /^uruframe\/7\.6 deepzide-contable-node\//);
+    const body = json(request);
+    assert.deepEqual(body.totales, { neto: "1000.00", impuestos: "220.00", total: "1220.00" });
+    assert.deepEqual([result.created, result.status, result.documento.id], [true, 202, "d-1"]);
+  });
+
+  test("lists walk every cursor page", async () => {
+    const { client, fake } = harness();
+    fake.answers.push(
+      reply(200, { datos: [{ id: "1" }, { id: "2" }], siguiente: "cD0yMDI2%3D" }),
+      reply(200, { datos: [{ id: "3" }], siguiente: null }),
+    );
+
+    const found = await collect(client.documents.list({ estadoContable: "registrado", pageSize: 2 }));
+
+    const [first, second] = fake.api;
+    assert.deepEqual(
+      found.map((item) => item.id),
+      ["1", "2", "3"],
+    );
+    assert.deepEqual(Object.fromEntries(new URL(first?.url ?? "").searchParams), {
+      estado_contable: "registrado",
+      limite: "2",
+    });
+    assert.equal(new URL(second?.url ?? "").searchParams.get("cursor"), "cD0yMDI2=");
+  });
+
+  test("a date filter goes in ISO 8601", async () => {
+    const { client, fake } = harness();
+    fake.answers.push(reply(200, { datos: [], siguiente: null }));
+
+    await collect(client.documents.list({ modificadoDesde: new Date("2026-12-01T10:00:00Z") }));
+
+    assert.equal(new URL(fake.api[0]?.url ?? "").searchParams.get("modificado_desde"), "2026-12-01T10:00:00.000Z");
+  });
+
+  test("findByExternalId answers null when absent", async () => {
+    const { client, fake } = harness({ maxRetries: 0 });
+    fake.answers.push(reply(404, { codigo: "NO_ENCONTRADO" }), reply(200, { id: "d-1" }), reply(500));
+
+    assert.equal(await client.documents.findByExternalId("uruframe", "INV/9"), null);
+    assert.deepEqual(await client.documents.findByExternalId("uruframe", "INV-9"), { id: "d-1" });
+    await rejection(client.documents.findByExternalId("uruframe", "INV-9"), ServerError);
+    assert.equal(fake.api[0]?.url, `${BASE}/v1/documentos/externo/uruframe/INV%2F9`);
+  });
+
+  test("correction, acknowledgement and counterparty replica", async () => {
+    const { client, fake } = harness();
+    fake.answers.push(
+      reply(202, { id: "d-1", ajustado: true }),
+      reply(200, { destino: "uruframe", estado: "distribuido" }),
+      reply(201, { id: "t-1", version_externa: 4 }),
+    );
+    const other = client.forLegalEntity("00000000-0000-0000-0000-000000000002");
+
+    await client.documents.correct("d-1", {
+      version_externa: 4,
+      motivo: "Otro local",
+      lineas: [{ numero: 1, unidad_externa: "salto" }],
+    });
+    await client.documents.acknowledge("d-1", { destino: "uruframe", referencia_externa: "ASI-77" });
+    const replica = await other.counterparties.replicate("uruframe", "CLI 1", {
+      id_fiscal: "214000000016",
+      nombre: "UTE",
+      roles: ["cliente"],
+      version_externa: 4,
+    });
+
+    const [correction, acknowledgement, put] = fake.api;
+    assert.equal(correction?.headers["Idempotency-Key"], "correccion:d-1:v4");
+    assert.equal(acknowledgement?.headers["Idempotency-Key"], "acuse:d-1:uruframe");
+    assert.deepEqual(
+      [put?.method, put?.url, "Idempotency-Key" in (put?.headers ?? {})],
+      ["PUT", `${BASE}/v1/terceros/uruframe/CLI%201`, false],
+    );
+    assert.equal(put?.headers["DZ-Razon-Social"], "00000000-0000-0000-0000-000000000002");
+    assert.deepEqual([replica.created, replica.tercero.id], [true, "t-1"]);
+    assert.equal(fake.tokens.length, 1); // the token is shared
+  });
+});
+
+describe("retries", () => {
+  test("keep the idempotency key and honor Retry-After", async () => {
+    const { client, fake, sleeps } = harness();
+    fake.answers.push(
+      new TypeError("fetch failed"),
+      reply(429, { codigo: "LIMITE" }, { "Retry-After": "7" }),
+      reply(503, { codigo: "NO_DISPONIBLE" }),
+      reply(200, { id: "d-1" }),
+    );
+
+    const result = await client.documents.create(DOCUMENT);
+
+    const keys = new Set(fake.api.map((request) => request.headers["Idempotency-Key"]));
+    assert.deepEqual([fake.api.length, [...keys], result.created], [4, ["documento:uruframe:INV-9:v3"], false]);
+    assert.equal(sleeps[1], 7000);
+    assert.ok((sleeps[0] ?? 0) >= 500 && (sleeps[0] ?? 0) <= 750);
+    assert.ok((sleeps[2] ?? 0) >= 2000 && (sleeps[2] ?? 0) <= 2250);
+  });
+
+  test("end in the error of the last answer", async () => {
+    const { client, fake } = harness();
+    fake.answers.push(...Array.from({ length: 4 }, () => reply(502)));
+    assert.equal((await rejection(client.documents.create(DOCUMENT), ServerError)).status, 502);
+
+    fake.answers.push(...Array.from({ length: 4 }, () => reply(429, { codigo: "LIMITE" }, { "Retry-After": "30" })));
+    assert.equal((await rejection(client.documents.create(DOCUMENT), RateLimitedError)).retryAfter, 30);
+
+    fake.answers.push(...Array.from({ length: 4 }, () => new TypeError("fetch failed")));
+    const unreachable = await rejection(client.documents.create(DOCUMENT), TransportError);
+    assert.ok(unreachable.cause instanceof TypeError);
+  });
+
+  test("a redirect is never followed: it is an error", async () => {
+    const { client, fake } = harness();
+    fake.answers.push(reply(302, undefined, { Location: "https://elsewhere.test/" }));
+
+    const error = await rejection(client.masters.costCenters(), Error);
+
+    assert.equal((error as ConnectorError).status, 302);
+    assert.equal(fake.api.length, 1);
+  });
+});
+
+describe("refusals", () => {
+  for (const [status, kind] of [
+    [403, PermissionDeniedError],
+    [404, NotFoundError],
+    [409, ConflictError],
+    [422, ValidationError],
+    [423, LockedError],
+  ] as const) {
+    test(`a ${status} carries the contract's code and is never retried`, async () => {
+      const { client, fake } = harness();
+      fake.answers.push(
+        reply(status, {
+          type: "about:blank",
+          title: "Rechazado",
+          status,
+          codigo: "TERCERO_NO_REPLICADO",
+          detail: "El tercero no fue replicado.",
+          errores: [{ campo: "tercero", mensaje: "No existe." }],
+        }),
+      );
+
+      const error = await rejection(client.documents.create(DOCUMENT), kind);
+
+      assert.equal(fake.api.length, 1);
+      assert.deepEqual(
+        [error.status, error.codigo, error.errores],
+        [status, "TERCERO_NO_REPLICADO", [{ campo: "tercero", mensaje: "No existe." }]],
+      );
+    });
+  }
+
+  test("an operation on a legal entity needs one", async () => {
+    const client = new ConnectorClient({
+      baseUrl: BASE,
+      clientId: "x",
+      clientSecret: "y",
+      fetch: new FakeFetch().fetch,
+    });
+
+    await assert.rejects(client.masters.chartOfAccounts(), /legal entity/);
+  });
+});
+
+describe("masters, events and subscriptions", () => {
+  test("go to their routes, without a legal entity where the call is of the whole credential", async () => {
+    const { client, fake } = harness();
+    const event = { id: "e-1", tipo: "documento.registrado", secuencia: 41 };
+    fake.answers.push(
+      reply(200, [{ sistema: "uruframe", unidad_externa: "centro" }]),
+      reply(200, { datos: [event], ultima_secuencia: 41 }),
+      reply(200, { datos: [], ultima_secuencia: 41 }),
+      reply(201, { id: "s-1", secreto: "whsec_abc" }),
+      reply(200, [{ id: "s-1" }]),
+      reply(200, { entregado: true, estado_http: 200, error: null }),
+      reply(200, { secreto: "whsec_new", anterior_valido_hasta: "2026-12-03T00:00:00Z" }),
+    );
+
+    await client.masters.mapUnits([{ sistema: "uruframe", unidad_externa: "centro", razon_social_id: ENTITY }]);
+    const events = await collect(client.events.iterate(40));
+    const created = await client.subscriptions.create("https://erp.test/hooks", ["documento.registrado"], {
+      razonesSociales: [ENTITY],
+    });
+    await client.subscriptions.list();
+    await client.subscriptions.test("s-1");
+    await client.subscriptions.rotateSecret("s-1");
+
+    const [mapping, firstPage, secondPage, subscribe, , probe, rotate] = fake.api;
+    assert.equal(mapping?.headers["DZ-Razon-Social"], undefined);
+    assert.equal(subscribe?.headers["DZ-Razon-Social"], undefined);
+    assert.deepEqual(events, [event]);
+    assert.match(firstPage?.url ?? "", /desde_secuencia=40/);
+    assert.match(secondPage?.url ?? "", /desde_secuencia=41/);
+    assert.deepEqual(json(subscribe), {
+      url: "https://erp.test/hooks",
+      eventos: ["documento.registrado"],
+      razones_sociales: [ENTITY],
+    });
+    assert.equal(created.secreto, "whsec_abc");
+    assert.ok(probe?.headers["Idempotency-Key"]);
+    assert.match(rotate?.url ?? "", /\/v1\/suscripciones\/s-1\/rotar-secreto$/);
+  });
+});
+
+describe("emissions", () => {
+  test("are requested with a stable key and read", async () => {
+    const { client, fake } = harness();
+    fake.answers.push(
+      reply(202, { id: "em-1", estado: "solicitada" }),
+      reply(200, { id: "em-1", estado: "aceptada", serie: "MF", numero: "725224" }),
+    );
+
+    const result = await client.emissions.create({
+      tipo_comprobante: "111",
+      fecha_emision: "2026-12-02",
+      moneda: "UYU",
+      receptor: {
+        tipo_documento: "RUT",
+        documento: "207361370040",
+        nombre: "Pepito 12",
+        direccion: "Rambla 1234",
+        ciudad: "Montevideo",
+      },
+      lineas: [{ descripcion: "Servicio", cantidad: 1, precio_unitario: "1000.00", impuesto_codigo: "IVA_BASICO" }],
+      origen: { sistema: "uruframe", id_externo: "FAC-1" },
+    });
+    const found = await client.emissions.get("em-1");
+
+    const [create, read] = fake.api;
+    assert.deepEqual(
+      [create?.method, create?.url, create?.headers["Idempotency-Key"]],
+      ["POST", `${BASE}/v1/emisiones`, "emision:uruframe:FAC-1"],
+    );
+    assert.deepEqual([result.created, result.emision.estado], [true, "solicitada"]);
+    assert.deepEqual([read?.url, found.estado, found.numero], [`${BASE}/v1/emisiones/em-1`, "aceptada", "725224"]);
+  });
+
+  test("an e-Remito goes without prices and a PDF comes as bytes", async () => {
+    const { client, fake } = harness();
+    const pdf = new TextEncoder().encode("%PDF-1.4 remito");
+    fake.answers.push(
+      reply(202, { id: "em-2", estado: "solicitada" }),
+      bytes(200, pdf, { "Content-Type": "application/pdf" }),
+      reply(409, { codigo: "EMISION_NO_EMITIDA", detail: "Todavía no se emitió." }),
+    );
+
+    await client.emissions.create({
+      tipo_comprobante: "181",
+      fecha_emision: "2026-12-02",
+      tipo_traslado: "venta",
+      receptor: { tipo_documento: "RUT", documento: "207361370040", nombre: "Pepito 12" },
+      lineas: [{ descripcion: "Perfil PGC 90", cantidad: 40, unidad: "un" }],
+      origen: { sistema: "uruframe", id_externo: "REM-1" },
+    });
+    const printed = await client.emissions.pdf("em-2", { formato: "ticket" });
+    const pending = await rejection(client.emissions.pdf("em-3"), ConflictError);
+
+    const [create, request] = fake.api;
+    const lines = json(create).lineas as Record<string, unknown>[];
+    assert.deepEqual([json(create).tipo_traslado, "precio_unitario" in (lines[0] ?? {})], ["venta", false]);
+    assert.deepEqual(
+      [request?.url, request?.headers.Accept],
+      [`${BASE}/v1/emisiones/em-2/pdf?formato=ticket`, "application/pdf"],
+    );
+    assert.deepEqual(printed, pdf);
+    assert.equal(pending.codigo, "EMISION_NO_EMITIDA");
+  });
+});
+
+describe("encoding", () => {
+  test("amounts go as text; a fraction in a number is refused", () => {
+    const decimalLibrary = { toJSON: () => "0.30" };
+
+    assert.equal(encode({ a: 10n, b: 3, c: "1.50", d: decimalLibrary }), '{"a":"10","b":3,"c":"1.50","d":"0.30"}');
+    assert.throws(() => encode({ importe: 0.1 + 0.2 }), /importe: 0.30000000000000004 is not an integer/);
+  });
+
+  test("stable keys stay within the contract limit, as the Python SDK builds them", async () => {
+    const long = await stableKey("documento", "uruframe", "x".repeat(200), "v1");
+
+    assert.equal(await stableKey("a", 1, "v2"), "a:1:v2");
+    assert.equal(long, `documento:uruframe:${"x".repeat(44)}:6c4ddf12b277546cbcb4db7273fb33ac`);
+    assert.ok(long.length <= 128);
+  });
+});

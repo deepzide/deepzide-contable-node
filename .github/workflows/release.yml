@@ -1,0 +1,47 @@
+# Publishes to npm when a version tag is pushed (v1.0.0, v1.1.0-rc.1…), with npm's Trusted Publishing: no token
+# is stored anywhere, and npm shows the package was built here (provenance). npm must list this repository and
+# this workflow as the package's trusted publisher, which it allows only once the package exists: the very first
+# version is published by hand (see RELEASING.md).
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: check, build and publish to npm
+    runs-on: ubuntu-latest
+    environment:
+      name: npm
+      url: https://www.npmjs.com/package/@deepzide/contable
+    permissions:
+      contents: read
+      id-token: write  # Trusted Publishing and provenance
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "24"
+          registry-url: https://registry.npmjs.org
+      - name: The tag is the package version
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          package=$(node -p "require('./package.json').version")
+          code=$(sed -n 's/^export const VERSION = "\(.*\)";/\1/p' src/version.ts)
+          echo "tag=$tag package.json=$package VERSION=$code"
+          test "$tag" = "$package" && test "$tag" = "$code"
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - name: Publish (a pre-release goes under the "next" tag, never "latest")
+        run: |
+          version=$(node -p "require('./package.json').version")
+          case "$version" in
+            *-*) npm publish --provenance --tag next ;;
+            *) npm publish --provenance ;;
+          esac
