@@ -37,6 +37,12 @@ export type TipoDocumento =
 
 export type Direccion = "venta" | "compra";
 
+/** Cash or credit sale; each country's tax package translates it (PUE and PPD in Mexico). */
+export type CondicionPago = "contado" | "credito";
+
+/** Where an issued voucher stands with the tax authority. */
+export type EstadoFiscal = "borrador" | "enviado" | "aceptado" | "rechazado" | "anulado";
+
 export type EstadoContable =
   | "capturado"
   | "validado"
@@ -69,6 +75,8 @@ export interface DatosFiscales {
   emisor_id_fiscal?: string;
   receptor_id_fiscal?: string;
   cae?: string;
+  /** The voucher's own id where the country assigns one (a CFDI's UUID): with the issuer, its uniqueness key. */
+  identificador_unico?: string;
 }
 
 export interface Totales {
@@ -130,6 +138,8 @@ export interface DocumentoEntrada {
   unidad_externa?: string;
   lote?: Record<string, unknown>;
   liquidacion?: Record<string, unknown>;
+  condicion_pago?: CondicionPago;
+  estado_fiscal?: EstadoFiscal;
 }
 
 /** A document as the service returns it: the input plus its accounting state. */
@@ -149,6 +159,9 @@ export interface Documento {
   vencimientos: Record<string, unknown>[];
   origen: Record<string, unknown>;
   version_externa: number;
+  /** Absent when the source did not send them. */
+  condicion_pago?: CondicionPago;
+  estado_fiscal?: EstadoFiscal;
   origenes: Record<string, unknown>[];
   adjuntos: Record<string, unknown>[];
   asientos: Record<string, unknown>[];
