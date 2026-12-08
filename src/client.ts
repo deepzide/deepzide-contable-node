@@ -30,6 +30,8 @@ import type {
   Emision,
   EmisionEntrada,
   EstadoContable,
+  EventoEntrada,
+  EventoRecibido,
   Fecha,
   LecturaGastos,
   LecturaResultado,
@@ -134,6 +136,14 @@ export interface CostCenterResult {
   created: boolean;
 }
 
+/** `POST /v1/eventos-erp`: the receipt and whether the event is new. */
+export interface ErpEventResult {
+  evento: EventoRecibido;
+  /** 202: received now, processed in the background. 200: the same event had already arrived. */
+  status: number;
+  created: boolean;
+}
+
 export interface EventPage {
   eventos: Sobre[];
   /** Pass it as `desdeSecuencia` next time (it is exclusive). */
@@ -179,6 +189,7 @@ export class ConnectorClient {
   readonly counterparties: Counterparties;
   readonly masters: Masters;
   readonly events: Events;
+  readonly erpEvents: ErpEvents;
   readonly subscriptions: Subscriptions;
   readonly reading: Reading;
   readonly #settings: Settings;
@@ -204,6 +215,7 @@ export class ConnectorClient {
     this.counterparties = new Counterparties(this);
     this.masters = new Masters(this);
     this.events = new Events(this);
+    this.erpEvents = new ErpEvents(this);
     this.subscriptions = new Subscriptions(this);
     this.reading = new Reading(this);
   }
@@ -632,6 +644,23 @@ export class Events extends Resource {
       }
       sequence = page.ultimaSecuencia;
     }
+  }
+}
+
+/** `/v1/eventos-erp`: facts of the ERP that have no endpoint of their own. */
+export class ErpEvents extends Resource {
+  /**
+   * Report an event; its `id` is the idempotency key, so sending it again is safe. Each type needs the scope of its
+   * family. A type the service does not process yet rejects with `ValidationError` and `codigo` `TIPO_NO_SOPORTADO`;
+   * the same `id` with another body, `ConflictError`. `origen.sistema` must be the credential's system.
+   */
+  async send(evento: EventoEntrada, options: CallOptions = {}): Promise<ErpEventResult> {
+    const response = await this.client.request<EventoRecibido>("POST", "v1/eventos-erp", {
+      json: evento,
+      idempotencyKey: evento.id,
+      legalEntityId: options.legalEntityId,
+    });
+    return { evento: response.data, status: response.status, created: response.status === 202 };
   }
 }
 

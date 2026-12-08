@@ -198,6 +198,23 @@ gastos.lineas; // [{ rubro, cuenta_codigo, cuenta_nombre, centro_costo_id, impor
 
 `compararCon` acepta `periodo_anterior`, `anio_anterior` o `presupuesto` (este último devuelve `comparacion` en `null` mientras el servicio no guarde presupuestos).
 
+### Informar hechos del ERP
+
+Lo que no tiene endpoint propio (inventario, cajas, socios, sueldos, importaciones, unidades y estado fiscal) va por `client.erpEvents.send`. El `id` del evento es la clave de idempotencia: reenviarlo es seguro.
+
+```ts
+const recibido = await client.erpEvents.send({
+  id: crypto.randomUUID(), // guárdelo con el hecho: si reintenta, use el mismo
+  tipo: "comprobante.estado_fiscal",
+  ocurrido: new Date(),
+  origen: { sistema: "uruframe", id_externo: "FV-981" }, // el comprobante enviado con ese id
+  datos: { estado_fiscal: "aceptado" },
+});
+recibido.created; // false si ese id ya había llegado con el mismo contenido
+```
+
+Cada tipo exige el scope de su familia (`contable.documentos.escribir` para `comprobante.estado_fiscal`). Hoy el servicio procesa `comprobante.estado_fiscal`; los demás tipos rechazan con `ValidationError` y `codigo` `TIPO_NO_SOPORTADO` hasta su fase. El servicio lo procesa en segundo plano: si el comprobante todavía no llegó, el evento queda fallido y la organización lo reintenta desde el servicio.
+
 ### Errores
 
 ```ts
