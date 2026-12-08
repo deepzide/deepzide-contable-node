@@ -221,6 +221,20 @@ export interface CentroCosto {
   codigo: string;
   nombre: string;
   padre_id?: string | null;
+  tipo?: "operativo" | "apoyo";
+  activo?: boolean;
+}
+
+/**
+ * `PUT /v1/centros-costo/{codigo}`: a cost center the connected system keeps (when the organization chose the ERP
+ * as keeper of its cost centers).
+ */
+export interface CentroCostoReplica {
+  nombre: string;
+  padre_codigo?: string | null;
+  activo?: boolean;
+  tipo?: "operativo" | "apoyo" | null;
+  vigente_desde?: string | null;
 }
 
 /** A location of the connected system assigned to a legal entity (and optionally a cost center). */

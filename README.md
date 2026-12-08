@@ -77,6 +77,12 @@ await client.counterparties.replicate("mi-erp", "CLI-0042", {
   version_externa: 7,
 });
 const cuentas = await client.masters.chartOfAccounts();
+// Solo si la organización eligió que el ERP mantiene sus centros de costo:
+await client.masters.replicateCostCenter("LOC-CENTRO", {
+  nombre: "Local Centro",
+  padre_codigo: "MVD",
+  vigente_desde: "2026-12-01",
+});
 ```
 
 Para `version_externa` se usa un número que crezca con cada cambio del registro en el ERP, por ejemplo el timestamp de `updatedAt` en segundos o la cantidad de versiones de su historial. Una versión igual o menor a la ya aplicada se ignora: reenviar es seguro.

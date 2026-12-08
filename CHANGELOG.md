@@ -2,7 +2,14 @@
 
 Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versiones: [SemVer](https://semver.org/lang/es/).
 
-## 1.1.0-rc.2 (sin publicar)
+## 1.1.0-rc.3 (sin publicar)
+
+Contrato `contable-conector-v1` (`1.1.0-rc.3`). Equivale a `deepzide-contable` 1.1.0rc3 de Python. Compatible con 1.1.0-rc.2.
+
+- `client.masters.replicateCostCenter(codigo, centro)` (`PUT /v1/centros-costo/{codigo}`, tipo `CentroCostoReplica`): cuando la organización eligió que el ERP mantiene sus centros de costo, el ERP los crea, renombra, mueve desde una fecha (`vigente_desde`) y activa o inactiva. Devuelve `CostCenterResult` (`centro`, `status`, `created`). Si el servicio contable mantiene los centros, `ConflictError` con `codigo` `ESTRUCTURA_DEL_SERVICIO`.
+- `CentroCosto.tipo` (`operativo`, `apoyo`) y `CentroCosto.activo`.
+
+## 1.1.0-rc.2 (8/12/2026)
 
 Contrato `contable-conector-v1` (`1.1.0-rc.2`). Equivale a `deepzide-contable` 1.1.0rc2 de Python. Compatible con 1.1.0-rc.1.
 
