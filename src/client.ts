@@ -22,6 +22,7 @@ import type {
   Acuse,
   BaseComparacion,
   CentroCosto,
+  CentroCostoReplica,
   Correccion,
   Cuenta,
   Documento,
@@ -122,6 +123,13 @@ export interface EmissionResult {
 export interface ReplicaResult {
   tercero: Record<string, unknown>;
   /** 201 when the counterparty was created, 200 when updated (or an older version was ignored). */
+  status: number;
+  created: boolean;
+}
+
+export interface CostCenterResult {
+  centro: CentroCosto;
+  /** 201 when the cost center was created, 200 when updated. */
   status: number;
   created: boolean;
 }
@@ -535,6 +543,23 @@ export class Masters extends Resource {
 
   async costCenters(options: CallOptions = {}): Promise<CentroCosto[]> {
     return (await this.client.request<CentroCosto[]>("GET", "v1/centros-costo", options)).data;
+  }
+
+  /**
+   * Create or update a cost center by its code: rename, move (from `vigente_desde`) or (in)activate it. Only when
+   * the organization chose the ERP as keeper of its cost centers; otherwise `ConflictError` with `codigo`
+   * `ESTRUCTURA_DEL_SERVICIO`.
+   */
+  async replicateCostCenter(
+    codigo: string,
+    centro: CentroCostoReplica,
+    options: CallOptions = {},
+  ): Promise<CostCenterResult> {
+    const response = await this.client.request<CentroCosto>("PUT", `v1/centros-costo/${segment(codigo)}`, {
+      json: centro,
+      legalEntityId: options.legalEntityId,
+    });
+    return { centro: response.data, status: response.status, created: response.status === 201 };
   }
 
   /** Assign each location (`unidad_externa`) to a legal entity; repeating it replaces the mapping. */

@@ -209,6 +209,27 @@ describe("documents", () => {
   });
 });
 
+describe("cost centers kept by the ERP", () => {
+  test("are replicated by their code", async () => {
+    const { client, fake } = harness();
+    fake.answers.push(reply(201, { id: "c-1", codigo: "LOC 1", nombre: "Local", tipo: "operativo" }));
+
+    const result = await client.masters.replicateCostCenter("LOC 1", {
+      nombre: "Local",
+      padre_codigo: "MVD",
+      vigente_desde: "2026-12-01",
+    });
+
+    const [put] = fake.api;
+    assert.deepEqual(
+      [put?.method, put?.url, "Idempotency-Key" in (put?.headers ?? {})],
+      ["PUT", `${BASE}/v1/centros-costo/LOC%201`, false],
+    );
+    assert.deepEqual(result.centro.id, "c-1");
+    assert.equal(result.created, true);
+  });
+});
+
 describe("retries", () => {
   test("keep the idempotency key and honor Retry-After", async () => {
     const { client, fake, sleeps } = harness();

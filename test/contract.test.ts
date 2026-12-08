@@ -60,6 +60,7 @@ for (const name of [
   "Tercero",
   "Cuenta",
   "CentroCosto",
+  "CentroCostoReplica",
   "Sobre",
   "Referencia",
   "EmisionEntrada",
