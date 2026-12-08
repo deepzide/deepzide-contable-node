@@ -213,7 +213,24 @@ const recibido = await client.erpEvents.send({
 recibido.created; // false si ese id ya había llegado con el mismo contenido
 ```
 
-Cada tipo exige el scope de su familia (`contable.documentos.escribir` para `comprobante.estado_fiscal`). Hoy el servicio procesa `comprobante.estado_fiscal`; los demás tipos rechazan con `ValidationError` y `codigo` `TIPO_NO_SOPORTADO` hasta su fase. El servicio lo procesa en segundo plano: si el comprobante todavía no llegó, el evento queda fallido y la organización lo reintenta desde el servicio.
+Un local del ERP se informa igual, con `origen.id_externo` igual a la `unidad_externa` de sus documentos:
+
+```ts
+import type { UnidadErp } from "@deepzide/contable";
+
+const datos: UnidadErp = { nombre: "Local Centro", centro_costo_codigo: "CEN" };
+await client.erpEvents.send({
+  id: crypto.randomUUID(),
+  tipo: "unidad.creada", // o unidad.modificada: hacen lo mismo
+  ocurrido: new Date(),
+  origen: { sistema: "uruframe", id_externo: "local-centro" },
+  datos: { ...datos },
+});
+```
+
+Con `centro_costo_codigo` el local queda mapeado a ese centro activo; sin él, uno nuevo espera a que el contador lo mapee en el servicio, y uno ya mapeado solo toma el nombre.
+
+Cada tipo exige el scope de su familia (`contable.documentos.escribir` para `comprobante.estado_fiscal`, `contable.maestros.escribir` para `unidad.*`). Hoy el servicio procesa `comprobante.estado_fiscal`, `unidad.creada` y `unidad.modificada`; los demás tipos rechazan con `ValidationError` y `codigo` `TIPO_NO_SOPORTADO` hasta su fase. El servicio lo procesa en segundo plano: si el comprobante todavía no llegó, el evento queda fallido y la organización lo reintenta desde el servicio.
 
 ### Errores
 

@@ -65,6 +65,7 @@ for (const name of [
   "EventoEntrada",
   "EventoRecibido",
   "ComprobanteEstadoFiscal",
+  "UnidadErp",
   "Referencia",
   "EmisionEntrada",
   "Emision",
