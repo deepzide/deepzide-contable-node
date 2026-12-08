@@ -20,6 +20,7 @@ import { encode, queryValue, segment, stableKey, toBase64, utf8 } from "./encodi
 import { ConnectorError, errorFor, TransportError } from "./errors.js";
 import type {
   Acuse,
+  BaseComparacion,
   CentroCosto,
   Correccion,
   Cuenta,
@@ -28,6 +29,9 @@ import type {
   Emision,
   EmisionEntrada,
   EstadoContable,
+  Fecha,
+  LecturaGastos,
+  LecturaResultado,
   MapeoUnidad,
   Momento,
   Sobre,
@@ -168,6 +172,7 @@ export class ConnectorClient {
   readonly masters: Masters;
   readonly events: Events;
   readonly subscriptions: Subscriptions;
+  readonly reading: Reading;
   readonly #settings: Settings;
 
   /** @param shared internal: the settings and token of the client this one comes from (`forLegalEntity`). */
@@ -192,6 +197,7 @@ export class ConnectorClient {
     this.masters = new Masters(this);
     this.events = new Events(this);
     this.subscriptions = new Subscriptions(this);
+    this.reading = new Reading(this);
   }
 
   /** The same client (and token) with another default legal entity. */
@@ -538,6 +544,33 @@ export class Masters extends Resource {
       withLegalEntity: false,
     });
     return response.data;
+  }
+}
+
+/** Filters of the reading API: dates as `YYYY-MM-DD`. */
+export interface ReadingFilters extends CallOptions {
+  centroCostoId?: string;
+}
+
+/**
+ * `/v1/lectura`: what the system's dashboards show of the books (posted entries, functional currency). Needs the
+ * `contable.lectura.leer` scope.
+ */
+export class Reading extends Resource {
+  /** Sales, cost of sales, expenses and result of the range, compared with `compararCon`. */
+  async result(
+    desde: Fecha,
+    hasta: Fecha,
+    options: ReadingFilters & { compararCon?: BaseComparacion } = {},
+  ): Promise<LecturaResultado> {
+    const params = { desde, hasta, centro_costo_id: options.centroCostoId, comparar_con: options.compararCon };
+    return (await this.client.request<LecturaResultado>("GET", "v1/lectura/resultado", { ...options, params })).data;
+  }
+
+  /** The expenses of the range per account and cost center, and the count of unusual purchases. */
+  async expenses(desde: Fecha, hasta: Fecha, options: ReadingFilters = {}): Promise<LecturaGastos> {
+    const params = { desde, hasta, centro_costo_id: options.centroCostoId };
+    return (await this.client.request<LecturaGastos>("GET", "v1/lectura/gastos", { ...options, params })).data;
   }
 }
 

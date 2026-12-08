@@ -174,6 +174,23 @@ const pdf = await client.emissions.pdf(emisionId); // Uint8Array; { formato: "ti
 
 Mientras el proveedor no lo emitió, responde `ConflictError` con `codigo` `EMISION_NO_EMITIDA`. Si el proveedor no responde, `ServerError` (503); en ese caso hay que reintentar más tarde.
 
+### Leer el resultado y los gastos
+
+Para los tableros del sistema. Necesita el scope `contable.lectura.leer` y responde con asientos registrados, en la moneda funcional de la razón social. Las fechas van como `AAAA-MM-DD`.
+
+```ts
+const resultado = await client.reading.result("2026-11-01", "2026-11-30", { compararCon: "periodo_anterior" });
+resultado.ventas, resultado.costo_ventas, resultado.gastos, resultado.resultado;
+resultado.comparacion; // { base, resultado, variacion_pct } o null
+resultado.periodo_cerrado; // false mientras algún mes del rango pueda cambiar
+
+const gastos = await client.reading.expenses("2026-11-01", "2026-11-30", { centroCostoId: localId });
+gastos.desvios; // compras del rango fuera del rango habitual del proveedor
+gastos.lineas; // [{ rubro, cuenta_codigo, cuenta_nombre, centro_costo_id, importe }]
+```
+
+`compararCon` acepta `periodo_anterior`, `anio_anterior` o `presupuesto` (este último devuelve `comparacion` en `null` mientras el servicio no guarde presupuestos).
+
 ### Errores
 
 ```ts

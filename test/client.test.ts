@@ -335,6 +335,27 @@ describe("masters, events and subscriptions", () => {
   });
 });
 
+describe("reading", () => {
+  test("sends the range and its filters as query text", async () => {
+    const { client, fake } = harness();
+    fake.answers.push(
+      reply(200, { moneda: "UYU", resultado: "450.00", comparacion: null, periodo_cerrado: false }),
+      reply(200, { moneda: "UYU", desvios: 0, lineas: [] }),
+    );
+
+    const found = await client.reading.result("2026-11-01", "2026-11-30", { compararCon: "periodo_anterior" });
+    const expenses = await client.reading.expenses("2026-11-01", "2026-11-30", { centroCostoId: "c-7" });
+
+    const [first, second] = fake.api;
+    const query = (url: string | undefined) => Object.fromEntries(new URL(url ?? "").searchParams);
+    assert.equal(new URL(first?.url ?? "").pathname, "/api/connector/v1/lectura/resultado");
+    assert.deepEqual(query(first?.url), { desde: "2026-11-01", hasta: "2026-11-30", comparar_con: "periodo_anterior" });
+    assert.equal(first?.headers["DZ-Razon-Social"], ENTITY);
+    assert.deepEqual(query(second?.url), { desde: "2026-11-01", hasta: "2026-11-30", centro_costo_id: "c-7" });
+    assert.deepEqual([found.resultado, expenses.desvios], ["450.00", 0]);
+  });
+});
+
 describe("emissions", () => {
   test("are requested with a stable key and read", async () => {
     const { client, fake } = harness();

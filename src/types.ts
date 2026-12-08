@@ -324,3 +324,44 @@ export interface Emision {
   creado: string;
   modificado: string;
 }
+
+// --- Reading (`/v1/lectura`) -------------------------------------------------------------------------------------
+
+export type BaseComparacion = "periodo_anterior" | "anio_anterior" | "presupuesto";
+
+export interface ComparacionResultado {
+  base: BaseComparacion;
+  resultado: string;
+  /** Percent as decimal text; `null` when the base is zero. */
+  variacion_pct: string | null;
+}
+
+/** Sales, cost of sales, expenses (positive) and the result of a range, in the functional currency. */
+export interface LecturaResultado {
+  moneda: string;
+  desde: Fecha;
+  hasta: Fecha;
+  ventas: string;
+  costo_ventas: string;
+  gastos: string;
+  resultado: string;
+  /** `null` without `comparar_con`, or with `presupuesto` while the service keeps no budgets. */
+  comparacion: ComparacionResultado | null;
+  /** `false` while some month of the range may still change. */
+  periodo_cerrado: boolean;
+}
+
+export interface LineaGasto {
+  rubro: string;
+  cuenta_codigo: string;
+  cuenta_nombre: string;
+  centro_costo_id: string | null;
+  importe: string;
+}
+
+/** The expenses of a range per account and cost center, and how many purchases were unusual. */
+export interface LecturaGastos {
+  moneda: string;
+  desvios: number;
+  lineas: LineaGasto[];
+}

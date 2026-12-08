@@ -22,11 +22,21 @@ export type {
   EmissionResult,
   EventPage,
   Fetch,
+  ReadingFilters,
   ReplicaResult,
   RequestOptions,
   WriteOptions,
 } from "./client.js";
-export { ConnectorClient, Counterparties, Documents, Emissions, Events, Masters, Subscriptions } from "./client.js";
+export {
+  ConnectorClient,
+  Counterparties,
+  Documents,
+  Emissions,
+  Events,
+  Masters,
+  Reading,
+  Subscriptions,
+} from "./client.js";
 export { encode, stableKey } from "./encoding.js";
 export type { ConnectorErrorOptions, ErrorDeCampo } from "./errors.js";
 export {
