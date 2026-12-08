@@ -308,6 +308,16 @@ export interface ComprobanteEstadoFiscal {
   estado_fiscal: EstadoFiscal;
 }
 
+/**
+ * `datos` of `unidad.creada` and `unidad.modificada`: the location is the event's `origen.id_externo`. With
+ * `centro_costo_codigo` the location is mapped to that active center; without it, a mapped location only takes the
+ * name and a new one waits for the accountant in the service's pending units.
+ */
+export interface UnidadErp {
+  nombre?: string;
+  centro_costo_codigo?: string | null;
+}
+
 /** The receiver of an issued CFE (an e-Factura and its notes need a RUT, with its address and city). */
 export interface Receptor {
   tipo_documento: "RUT" | "CI" | "PASAPORTE" | "DNI" | "NIFE" | "OTRO";
