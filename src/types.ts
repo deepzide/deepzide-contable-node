@@ -270,6 +270,44 @@ export interface Sobre {
   correlacion?: string;
 }
 
+export type TipoEventoEntrada =
+  | "inventario.cerrado"
+  | "transferencia.recibida"
+  | "unidad.creada"
+  | "unidad.modificada"
+  | "caja.arqueada"
+  | "gasto_efectivo.registrado"
+  | "retiro_socio.registrado"
+  | "sueldos.recibos_importados"
+  | "comprobante.estado_fiscal"
+  | "importacion.anticipo"
+  | "importacion.embarque"
+  | "importacion.despacho"
+  | "importacion.gasto"
+  | "importacion.cierre";
+
+/** A fact of the ERP for `POST /v1/eventos-erp`. `id` is also the idempotency key. */
+export interface EventoEntrada {
+  id: string;
+  tipo: TipoEventoEntrada;
+  ocurrido: Date | string;
+  origen: Referencia;
+  datos: Record<string, unknown>;
+  version?: number;
+  correlacion?: string;
+}
+
+export interface EventoRecibido {
+  id: string;
+  tipo: TipoEventoEntrada;
+  recibido: string;
+}
+
+/** `datos` of `comprobante.estado_fiscal`: the document is the one the event's `origen` names. */
+export interface ComprobanteEstadoFiscal {
+  estado_fiscal: EstadoFiscal;
+}
+
 /** The receiver of an issued CFE (an e-Factura and its notes need a RUT, with its address and city). */
 export interface Receptor {
   tipo_documento: "RUT" | "CI" | "PASAPORTE" | "DNI" | "NIFE" | "OTRO";

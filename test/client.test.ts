@@ -230,6 +230,31 @@ describe("cost centers kept by the ERP", () => {
   });
 });
 
+describe("erp events", () => {
+  test("go with their id as the idempotency key", async () => {
+    const { client, fake } = harness();
+    const receipt = { id: "9b1c", tipo: "comprobante.estado_fiscal", recibido: "2026-12-08T12:00:00Z" };
+    fake.answers.push(reply(202, receipt), reply(200, receipt));
+    const evento = {
+      id: "9b1c",
+      tipo: "comprobante.estado_fiscal",
+      ocurrido: new Date("2026-12-08T12:00:00Z"),
+      origen: { sistema: "uruframe", id_externo: "FV-981" },
+      datos: { estado_fiscal: "aceptado" },
+    } as const;
+
+    const first = await client.erpEvents.send(evento);
+    const again = await client.erpEvents.send(evento);
+
+    const [post] = fake.api;
+    assert.deepEqual(
+      [post?.method, post?.url, post?.headers["Idempotency-Key"]],
+      ["POST", `${BASE}/v1/eventos-erp`, "9b1c"],
+    );
+    assert.deepEqual([first.created, again.created, again.evento.id], [true, false, "9b1c"]);
+  });
+});
+
 describe("retries", () => {
   test("keep the idempotency key and honor Retry-After", async () => {
     const { client, fake, sleeps } = harness();
