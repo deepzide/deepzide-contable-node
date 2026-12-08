@@ -265,6 +265,8 @@ export interface Receptor {
   ciudad?: string;
   departamento?: string;
   pais?: string;
+  /** The provider sends the voucher's PDF there once issued. */
+  email?: string;
 }
 
 /** `precio_unitario` and `impuesto_codigo` are required except in an e-Remito (`181`). */

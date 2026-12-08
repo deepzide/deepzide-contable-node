@@ -134,6 +134,7 @@ const result = await client.emissions.create({
     nombre: "Cliente S.A.",
     direccion: "Av. Italia 1234", // una empresa (RUT): dirección y ciudad obligatorias
     ciudad: "Montevideo",
+    email: "pagos@cliente.com.uy", // opcional: el proveedor le envía el PDF
   },
   lineas: [{ descripcion: "Ventanas", cantidad: 1, precio_unitario: "1000.00", impuesto_codigo: "IVA_BASICO" }],
   origen: { sistema: "mi-erp", id_externo: String(invoice.id) },
