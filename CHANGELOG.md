@@ -2,6 +2,15 @@
 
 Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versiones: [SemVer](https://semver.org/lang/es/).
 
+## 1.1.0-rc.8 (sin publicar)
+
+Contrato `contable-conector-v1` (`1.1.0-rc.8`). Equivale a `deepzide-contable` 1.1.0rc8 de Python. Compatible con 1.1.0-rc.7.
+
+- `client.treasury.collect(movimiento)` (`POST /v1/cobros`, scope `contable.tesoreria.escribir`): registra un cobro del ERP, o lo vincula al que el contable ya tenía desde el banco (`conciliado`). Devuelve `TreasuryResult` (`resultado`, `status`, `created`). Tipos `MovimientoTesoreriaEntrada`, `Aplicacion`, `RetencionAplicada`, `Cheque` y `ResultadoTesoreria` (con `pendientes`, `revisar` y `anulado`).
+- `client.treasury.refund(movimiento)` (`POST /v1/pagos` con `devolucion`): una devolución a un cliente.
+- `client.treasury.collection(...)`, `refundStatus(...)`, `cancelCollection(...)` y `cancelRefund(...)`: leer y anular por origen.
+- `client.masters.mapTreasury(mapeos)` (`PUT /v1/mapeos/tesoreria`, tipo `MapeoTesoreria`): cada caja o banco del ERP a una cuenta de tesorería del contable.
+
 ## 1.1.0-rc.7 (sin publicar)
 
 Contrato `contable-conector-v1` (`1.1.0-rc.7`). Equivale a `deepzide-contable` 1.1.0rc7 de Python. Compatible con 1.1.0-rc.5. Incluye lo del contrato `1.1.0-rc.6`, que no se publicó por separado.

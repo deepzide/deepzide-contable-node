@@ -1,6 +1,6 @@
 {
   "name": "@deepzide/contable",
-  "version": "1.1.0-rc.7",
+  "version": "1.1.0-rc.8",
   "description": "Cliente de TypeScript y JavaScript del conector del Servicio de Contabilidad DeepZide (contrato contable-conector-v1).",
   "license": "Apache-2.0",
   "author": {

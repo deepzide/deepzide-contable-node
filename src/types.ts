@@ -482,6 +482,71 @@ export interface LecturaGastos {
  * A charge with a balance (`GET /v1/partidas-abiertas`): an invoice or note not fully collected or paid, or an
  * opening balance. `documento` and `tercero` come only when the calling system knows them.
  */
+/** A cash desk, bank or card account of the connected system assigned to a treasury account of the books. */
+export interface MapeoTesoreria {
+  sistema: string;
+  cuenta_tesoreria: string;
+  razon_social_id: string;
+  cuenta_tesoreria_id: string;
+}
+
+/** Part of a collection or refund for one document: `documento_id` or `documento` (one of the two). */
+export interface Aplicacion {
+  importe: Monto;
+  documento_id?: string;
+  documento?: Referencia;
+}
+
+/** What the customer withheld from a collection (for example `IVA`). */
+export interface RetencionAplicada {
+  impuesto: string;
+  importe: Monto;
+}
+
+export interface Cheque {
+  banco?: string;
+  numero?: string;
+  fecha_pago?: Fecha;
+}
+
+/**
+ * `POST /v1/cobros` and `/v1/pagos`: money the connected system collected or gave back. `importe` is the money that
+ * moved; the documents are settled for it plus `retenciones_aplicadas`. Map `cuenta_tesoreria` first
+ * (`masters.mapTreasury`).
+ */
+export interface MovimientoTesoreriaEntrada {
+  fecha: Fecha;
+  tercero: Referencia;
+  medio: "efectivo" | "transferencia" | "cheque" | "cheque_diferido" | "tarjeta" | "pasarela" | "otro";
+  moneda: string;
+  importe: Monto;
+  origen: Referencia;
+  cuenta_tesoreria?: string;
+  tipo_cambio?: string;
+  cheque?: Cheque;
+  aplicaciones?: Aplicacion[];
+  unidad_externa?: string;
+  retenciones_aplicadas?: RetencionAplicada[];
+  devolucion?: boolean;
+}
+
+/** A collection or refund as the books have it: what it applied, what waits for a document, what is left. */
+export interface ResultadoTesoreria {
+  id: string;
+  resultado: "creado" | "conciliado" | "en_aprobacion";
+  importe_bruto: string;
+  retenciones: { impuesto: string; importe: string; resguardo?: Referencia }[];
+  importe_neto: string;
+  aplicaciones: Aplicacion[];
+  /** Parts waiting for a document the books do not have yet; applied when it is posted. */
+  pendientes?: Aplicacion[];
+  saldo_a_cuenta: string;
+  origenes: Referencia[];
+  /** The books had similar movements: a person checks it was not registered twice. */
+  revisar?: boolean;
+  anulado?: boolean;
+}
+
 export interface PartidaAbierta {
   id: string;
   /** `null` in an opening balance; the id to apply collections and payments to. */

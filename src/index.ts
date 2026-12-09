@@ -28,6 +28,7 @@ export type {
   ReadingFilters,
   ReplicaResult,
   RequestOptions,
+  TreasuryResult,
   WriteOptions,
 } from "./client.js";
 export {
