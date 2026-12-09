@@ -34,9 +34,15 @@ import type {
   EventoRecibido,
   Fecha,
   LecturaGastos,
+  LecturaMes,
   LecturaResultado,
+  LecturaTesoreria,
+  MapeoTesoreria,
   MapeoUnidad,
   Momento,
+  MovimientoTesoreriaEntrada,
+  PartidaAbierta,
+  ResultadoTesoreria,
   Sobre,
   Suscripcion,
   Tercero,
@@ -122,6 +128,17 @@ export interface EmissionResult {
   created: boolean;
 }
 
+/** `POST /v1/cobros` or `/v1/pagos`: the movement as the books have it. */
+export interface TreasuryResult {
+  resultado: ResultadoTesoreria;
+  /**
+   * 201: registered now. 200: the same origin again, or (collections) the books already had it from the bank
+   * (`resultado.resultado === "conciliado"`).
+   */
+  status: number;
+  created: boolean;
+}
+
 export interface ReplicaResult {
   tercero: Record<string, unknown>;
   /** 201 when the counterparty was created, 200 when updated (or an older version was ignored). */
@@ -192,6 +209,7 @@ export class ConnectorClient {
   readonly erpEvents: ErpEvents;
   readonly subscriptions: Subscriptions;
   readonly reading: Reading;
+  readonly treasury: Treasury;
   readonly #settings: Settings;
 
   /** @param shared internal: the settings and token of the client this one comes from (`forLegalEntity`). */
@@ -218,6 +236,7 @@ export class ConnectorClient {
     this.erpEvents = new ErpEvents(this);
     this.subscriptions = new Subscriptions(this);
     this.reading = new Reading(this);
+    this.treasury = new Treasury(this);
   }
 
   /** The same client (and token) with another default legal entity. */
@@ -574,6 +593,18 @@ export class Masters extends Resource {
     return { centro: response.data, status: response.status, created: response.status === 201 };
   }
 
+  /**
+   * Assign each cash desk or bank account (`cuenta_tesoreria`) to a treasury account of the books; repeating it
+   * replaces the mapping. Collections and refunds need it.
+   */
+  async mapTreasury(mapeos: readonly MapeoTesoreria[]): Promise<Record<string, unknown>[]> {
+    const response = await this.client.request<Record<string, unknown>[]>("PUT", "v1/mapeos/tesoreria", {
+      json: mapeos,
+      withLegalEntity: false,
+    });
+    return response.data;
+  }
+
   /** Assign each location (`unidad_externa`) to a legal entity; repeating it replaces the mapping. */
   async mapUnits(mapeos: readonly MapeoUnidad[]): Promise<Record<string, unknown>[]> {
     const response = await this.client.request<Record<string, unknown>[]>("PUT", "v1/mapeos/unidades", {
@@ -608,6 +639,122 @@ export class Reading extends Resource {
   async expenses(desde: Fecha, hasta: Fecha, options: ReadingFilters = {}): Promise<LecturaGastos> {
     const params = { desde, hasta, centro_costo_id: options.centroCostoId };
     return (await this.client.request<LecturaGastos>("GET", "v1/lectura/gastos", { ...options, params })).data;
+  }
+
+  /** Where the books of a month stand: its period, its documents and its withholding returns. */
+  async month(anio: number, mes: number, options: CallOptions = {}): Promise<LecturaMes> {
+    const params = { anio, mes };
+    return (await this.client.request<LecturaMes>("GET", "v1/lectura/mes", { ...options, params })).data;
+  }
+
+  /** Collected and paid each month of the range (at most 24 months), in the functional currency. */
+  async cash(desde: Fecha, hasta: Fecha, options: CallOptions = {}): Promise<LecturaTesoreria> {
+    const params = { desde, hasta };
+    return (await this.client.request<LecturaTesoreria>("GET", "v1/lectura/tesoreria", { ...options, params })).data;
+  }
+}
+
+/** Filters of `treasury.openItems`. */
+export interface OpenItemFilters extends CallOptions {
+  lado?: "cobrar" | "pagar";
+  /** The counterparty's id in the calling system (replicated with `counterparties.replicate`). */
+  terceroIdExterno?: string;
+  idFiscal?: string;
+  pageSize?: number;
+}
+
+/**
+ * Open items (`contable.tesoreria.leer`), and the collections and refunds the system made
+ * (`contable.tesoreria.escribir`).
+ */
+export class Treasury extends Resource {
+  /**
+   * Register a collection (`POST /v1/cobros`). If the books already have it from the bank, it is linked
+   * (`conciliado`, 200) instead of posted twice. Without a key, the key is `cobro:<sistema>:<id_externo>`.
+   * `ValidationError` with `CUENTA_TESORERIA_NO_MAPEADA` or `TERCERO_NO_REPLICADO` when a mapping or replica is
+   * missing.
+   */
+  async collect(movimiento: MovimientoTesoreriaEntrada, options: WriteOptions = {}): Promise<TreasuryResult> {
+    const origin = movimiento.origen;
+    const key = options.idempotencyKey || (await stableKey("cobro", origin.sistema, origin.id_externo));
+    const response = await this.client.request<ResultadoTesoreria>("POST", "v1/cobros", {
+      json: movimiento,
+      idempotencyKey: key,
+      legalEntityId: options.legalEntityId,
+    });
+    return { resultado: response.data, status: response.status, created: response.status === 201 };
+  }
+
+  /**
+   * Register money given back to a customer (`POST /v1/pagos` with `devolucion`): applied to the credit notes it
+   * names, then to the customer's money on account.
+   */
+  async refund(movimiento: MovimientoTesoreriaEntrada, options: WriteOptions = {}): Promise<TreasuryResult> {
+    const origin = movimiento.origen;
+    const key = options.idempotencyKey || (await stableKey("pago", origin.sistema, origin.id_externo));
+    const response = await this.client.request<ResultadoTesoreria>("POST", "v1/pagos", {
+      json: { ...movimiento, devolucion: true },
+      idempotencyKey: key,
+      legalEntityId: options.legalEntityId,
+    });
+    return { resultado: response.data, status: response.status, created: response.status === 201 };
+  }
+
+  /** A collection the system sent, as the books have it now (`pendientes` applied or not yet). */
+  async collection(sistema: string, idExterno: string, options: CallOptions = {}): Promise<ResultadoTesoreria> {
+    const path = `v1/cobros/${segment(sistema)}/${segment(idExterno)}`;
+    return (await this.client.request<ResultadoTesoreria>("GET", path, options)).data;
+  }
+
+  async refundStatus(sistema: string, idExterno: string, options: CallOptions = {}): Promise<ResultadoTesoreria> {
+    const path = `v1/pagos/${segment(sistema)}/${segment(idExterno)}`;
+    return (await this.client.request<ResultadoTesoreria>("GET", path, options)).data;
+  }
+
+  /**
+   * Cancel a collection with its reversing entry (on `fecha`, default today): the customer owes it again.
+   * `ConflictError` with `COBRO_CONCILIADO` when the bank already reconciled it.
+   */
+  async cancelCollection(
+    sistema: string,
+    idExterno: string,
+    options: { fecha?: Fecha } & CallOptions = {},
+  ): Promise<ResultadoTesoreria> {
+    const path = `v1/cobros/${segment(sistema)}/${segment(idExterno)}/anular`;
+    return this.cancel(path, await stableKey("anular", "cobros", sistema, idExterno), options);
+  }
+
+  async cancelRefund(
+    sistema: string,
+    idExterno: string,
+    options: { fecha?: Fecha } & CallOptions = {},
+  ): Promise<ResultadoTesoreria> {
+    const path = `v1/pagos/${segment(sistema)}/${segment(idExterno)}/anular`;
+    return this.cancel(path, await stableKey("anular", "pagos", sistema, idExterno), options);
+  }
+
+  private async cancel(
+    path: string,
+    key: string,
+    options: { fecha?: Fecha } & CallOptions,
+  ): Promise<ResultadoTesoreria> {
+    const response = await this.client.request<ResultadoTesoreria>("POST", path, {
+      json: options.fecha === undefined ? {} : { fecha: options.fecha },
+      idempotencyKey: key,
+      legalEntityId: options.legalEntityId,
+    });
+    return response.data;
+  }
+
+  /** Every charge with a balance, page after page; an unknown `terceroIdExterno` lists nothing. */
+  openItems(filters: OpenItemFilters = {}): AsyncGenerator<PartidaAbierta> {
+    const params = {
+      lado: filters.lado,
+      tercero_id_externo: filters.terceroIdExterno,
+      id_fiscal: filters.idFiscal,
+      limite: filters.pageSize ?? 100,
+    };
+    return this.client.paginate<PartidaAbierta>("v1/partidas-abiertas", params, filters);
   }
 }
 

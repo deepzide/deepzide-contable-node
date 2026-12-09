@@ -153,6 +153,7 @@ result.emision.estado; // "solicitada": se emite en segundo plano
 - **Sin duplicados:** la clave por defecto es `emision:<sistema>:<id_externo>`, y el mismo origen siempre devuelve la primera emisión.
 - **Avisos:** los eventos `cfe.emitido`, `cfe.aceptado`, `cfe.rechazado` y `cfe.fallido` informan cada cambio.
 - **Contabilidad:** una emisión aceptada entra sola a la contabilidad como venta. El ERP no necesita mandar esa factura aparte.
+- **Centro de costo:** `centro_costo_codigo` en la emisión o en cada línea (por ejemplo, el código de la obra). Cuando la DGI acepta el comprobante, cada línea de la venta queda en ese centro. Gana el de la línea, después el de la emisión y por último el del mapeo de `unidad_externa`. Un código desconocido o inactivo responde `ValidationError`. `DocumentoEntrada` y sus líneas aceptan el mismo campo.
 
 **e-Remito** (CFE 181), en cada entrega de mercadería. No lleva montos ni entra a la contabilidad:
 
@@ -196,7 +197,67 @@ gastos.desvios; // compras del rango fuera del rango habitual del proveedor
 gastos.lineas; // [{ rubro, cuenta_codigo, cuenta_nombre, centro_costo_id, importe }]
 ```
 
+El estado de un mes y lo cobrado y pagado en cada mes, para la tarjeta del tablero:
+
+```ts
+const mes = await client.reading.month(2026, 11);
+mes.periodo_cerrado, mes.comprobantes.por_registrar, mes.comprobantes.observados;
+mes.retenciones; // [{ impuesto, estado: "pendiente" | "declarada" | "pagada", importe }]
+
+const caja = await client.reading.cash("2026-01-01", "2026-12-31"); // como máximo 24 meses
+caja.meses; // [{ anio, mes, cobrado, pagado }], los meses sin movimientos en cero
+```
+
 `compararCon` acepta `periodo_anterior`, `anio_anterior` o `presupuesto` (este último devuelve `comparacion` en `null` mientras el servicio no guarde presupuestos).
+
+### Partidas abiertas
+
+Lo que los clientes todavía deben y lo que se les debe a los proveedores, según el contable. Necesita el scope `contable.tesoreria.leer`.
+
+```ts
+for await (const partida of client.treasury.openItems({ lado: "cobrar", terceroIdExterno: customer.id })) {
+  partida.documento_id, partida.saldo, partida.vencimiento;
+  partida.documento; // { sistema, id_externo } si el documento vino de este sistema
+}
+```
+
+- **Filtros:** `lado` (`cobrar` o `pagar`), `terceroIdExterno` (el id del tercero en este sistema, replicado con `counterparties.replicate`) e `idFiscal`. Un `terceroIdExterno` que el servicio no conoce no trae nada.
+- **Qué lista:** los cargos con saldo: facturas y notas sin cobrar o pagar del todo, y saldos iniciales. El dinero a cuenta no aparece.
+- **Vencido y antigüedad:** se calculan con `vencimiento`.
+
+### Cobros y devoluciones
+
+Los cobros que hizo el ERP entran al contable sin copiarlos a mano. Necesita el scope `contable.tesoreria.escribir` (y `contable.tesoreria.leer` para consultarlos). Antes, mapee cada caja o banco del ERP a una cuenta de tesorería del contable:
+
+```ts
+await client.masters.mapTreasury([
+  { sistema: "uruframe", cuenta_tesoreria: "caja-planta", razon_social_id: legalEntityId, cuenta_tesoreria_id: treasuryId },
+]);
+
+const { resultado, created } = await client.treasury.collect({
+  fecha: "2026-11-20",
+  tercero: { sistema: "uruframe", id_externo: customerId },
+  medio: "transferencia",
+  cuenta_tesoreria: "caja-planta",
+  moneda: "UYU",
+  importe: "1100.00", // lo que entró
+  origen: { sistema: "uruframe", id_externo: "CP-1" },
+  aplicaciones: [{ documento: { sistema: "uruframe", id_externo: "FV-981" }, importe: "1220.00" }],
+  retenciones_aplicadas: [{ impuesto: "IVA", importe: "120.00" }], // lo que retuvo el cliente
+});
+// created es false si el contable ya lo tenía desde el banco: resultado.resultado === "conciliado"
+// resultado.pendientes: aplicaciones a comprobantes que el contable todavía no registró
+
+await client.treasury.refund({ ... }); // devolución a un cliente: notas de crédito, luego su dinero a cuenta
+await client.treasury.collection("uruframe", "CP-1"); // cómo está ahora
+await client.treasury.cancelCollection("uruframe", "CP-1"); // asiento de reverso
+```
+
+- **Clave de idempotencia:** `cobro:<sistema>:<id_externo>` (`pago:` en devoluciones). Enviar el mismo origen otra vez devuelve el primer resultado.
+- **El primero que registra:** si el contador ya lo registró desde el extracto (mismo tercero, importe, moneda y cuenta, a ±3 días hábiles), se vincula en vez de duplicarse.
+- **Una seña antes de su factura** queda en `pendientes` y se aplica sola cuando la factura se registra.
+- **Errores:** `ValidationError` con `CUENTA_TESORERIA_NO_MAPEADA` o `TERCERO_NO_REPLICADO`; `ConflictError` con `COBRO_CONCILIADO` al anular algo que el banco ya concilió.
+- Los pagos a proveedores se hacen en el contable: `POST /v1/pagos` solo acepta devoluciones.
 
 ### Informar hechos del ERP
 

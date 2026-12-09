@@ -24,9 +24,11 @@ export type {
   ErpEventResult,
   EventPage,
   Fetch,
+  OpenItemFilters,
   ReadingFilters,
   ReplicaResult,
   RequestOptions,
+  TreasuryResult,
   WriteOptions,
 } from "./client.js";
 export {
@@ -39,6 +41,7 @@ export {
   Masters,
   Reading,
   Subscriptions,
+  Treasury,
 } from "./client.js";
 export { encode, stableKey } from "./encoding.js";
 export type { ConnectorErrorOptions, ErrorDeCampo } from "./errors.js";

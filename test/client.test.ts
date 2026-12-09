@@ -164,6 +164,76 @@ describe("documents", () => {
     assert.equal(new URL(fake.api[0]?.url ?? "").searchParams.get("modificado_desde"), "2026-12-01T10:00:00.000Z");
   });
 
+  test("open items filter by side and counterparty", async () => {
+    const { client, fake } = harness();
+    fake.answers.push(reply(200, { datos: [{ id: "p-1", saldo: "1220.00", documento_id: "d-1" }], siguiente: null }));
+
+    const found = await collect(client.treasury.openItems({ lado: "cobrar", terceroIdExterno: "CLI-5" }));
+
+    const url = new URL(fake.api[0]?.url ?? "");
+    assert.deepEqual(
+      found.map((item) => item.saldo),
+      ["1220.00"],
+    );
+    assert.ok(url.pathname.endsWith("/v1/partidas-abiertas"));
+    assert.deepEqual(Object.fromEntries(url.searchParams), {
+      lado: "cobrar",
+      tercero_id_externo: "CLI-5",
+      limite: "100",
+    });
+  });
+
+  test("collections and refunds go with their origin as key", async () => {
+    const { client, fake } = harness();
+    const result = { id: "r-1", resultado: "creado", saldo_a_cuenta: "0.00", pendientes: [] };
+    fake.answers.push(
+      reply(201, result),
+      reply(200, { ...result, resultado: "conciliado" }),
+      reply(201, { ...result, id: "r-2" }),
+      reply(200, result),
+      reply(200, { ...result, anulado: true }),
+      reply(200, [{ cuenta_tesoreria: "caja-planta" }]),
+    );
+    const movement = {
+      fecha: "2026-11-20",
+      tercero: { sistema: "uruframe", id_externo: "CLI-5" },
+      medio: "efectivo" as const,
+      cuenta_tesoreria: "caja-planta",
+      moneda: "UYU",
+      importe: "1100.00",
+      origen: { sistema: "uruframe", id_externo: "CP/1" },
+      retenciones_aplicadas: [{ impuesto: "IVA", importe: "120.00" }],
+    };
+
+    const created = await client.treasury.collect(movement);
+    const linked = await client.treasury.collect(movement, { idempotencyKey: "other" });
+    const refunded = await client.treasury.refund({
+      ...movement,
+      origen: { sistema: "uruframe", id_externo: "DEV-1" },
+    });
+    const found = await client.treasury.collection("uruframe", "CP/1");
+    const cancelled = await client.treasury.cancelCollection("uruframe", "CP/1", { fecha: "2026-11-25" });
+    await client.masters.mapTreasury([
+      { sistema: "uruframe", cuenta_tesoreria: "caja-planta", razon_social_id: ENTITY, cuenta_tesoreria_id: "t-1" },
+    ]);
+
+    const [collect, link, refund, read, cancel, mapping] = fake.api;
+    assert.deepEqual([collect?.method, collect?.url], ["POST", `${BASE}/v1/cobros`]);
+    assert.equal(collect?.headers["Idempotency-Key"], "cobro:uruframe:CP/1");
+    assert.deepEqual([created.created, linked.created, linked.resultado.resultado], [true, false, "conciliado"]);
+    assert.equal(link?.headers["Idempotency-Key"], "other");
+    assert.deepEqual([refund?.url, JSON.parse(refund?.body ?? "{}").devolucion], [`${BASE}/v1/pagos`, true]);
+    assert.equal(refund?.headers["Idempotency-Key"], "pago:uruframe:DEV-1");
+    assert.equal(refunded.resultado.id, "r-2");
+    assert.deepEqual([read?.method, read?.url], ["GET", `${BASE}/v1/cobros/uruframe/CP%2F1`]);
+    assert.equal(found.saldo_a_cuenta, "0.00");
+    assert.equal(cancel?.url, `${BASE}/v1/cobros/uruframe/CP%2F1/anular`);
+    assert.deepEqual(JSON.parse(cancel?.body ?? "{}"), { fecha: "2026-11-25" });
+    assert.equal(cancelled.anulado, true);
+    assert.deepEqual([mapping?.method, mapping?.url], ["PUT", `${BASE}/v1/mapeos/tesoreria`]);
+    assert.equal(mapping?.headers["DZ-Razon-Social"], undefined);
+  });
+
   test("findByExternalId answers null when absent", async () => {
     const { client, fake } = harness({ maxRetries: 0 });
     fake.answers.push(reply(404, { codigo: "NO_ENCONTRADO" }), reply(200, { id: "d-1" }), reply(500));
@@ -399,6 +469,22 @@ describe("reading", () => {
     assert.equal(first?.headers["DZ-Razon-Social"], ENTITY);
     assert.deepEqual(query(second?.url), { desde: "2026-11-01", hasta: "2026-11-30", centro_costo_id: "c-7" });
     assert.deepEqual([found.resultado, expenses.desvios], ["450.00", 0]);
+  });
+
+  test("the month and the cash per month", async () => {
+    const { client, fake } = harness();
+    fake.answers.push(
+      reply(200, { anio: 2026, mes: 11, periodo_cerrado: false, retenciones: [] }),
+      reply(200, { moneda: "UYU", meses: [{ anio: 2026, mes: 11, cobrado: "300.00", pagado: "0.00" }] }),
+    );
+
+    const month = await client.reading.month(2026, 11);
+    const cash = await client.reading.cash("2026-11-01", "2026-11-30");
+
+    const [first, second] = fake.api;
+    assert.equal(first?.url, `${BASE}/v1/lectura/mes?anio=2026&mes=11`);
+    assert.equal(second?.url, `${BASE}/v1/lectura/tesoreria?desde=2026-11-01&hasta=2026-11-30`);
+    assert.deepEqual([month.periodo_cerrado, cash.meses[0]?.cobrado], [false, "300.00"]);
   });
 });
 

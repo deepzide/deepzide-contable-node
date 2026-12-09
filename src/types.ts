@@ -97,6 +97,8 @@ export interface LineaDocumento {
   descuento?: Monto;
   impuesto_codigo?: string;
   centro_costo_id?: string | null;
+  /** An active cost center by its code, instead of `centro_costo_id` (an ERP that keeps its centers). */
+  centro_costo_codigo?: string;
   unidad_externa?: string;
   cuenta_sugerida?: string;
 }
@@ -136,6 +138,8 @@ export interface DocumentoEntrada {
   vencimientos?: Vencimiento[];
   referencias?: Record<string, unknown>;
   unidad_externa?: string;
+  /** The cost center of the lines that bring none; it wins over `unidad_externa`. */
+  centro_costo_codigo?: string;
   lote?: Record<string, unknown>;
   liquidacion?: Record<string, unknown>;
   condicion_pago?: CondicionPago;
@@ -339,6 +343,8 @@ export interface LineaEmision {
   impuesto_codigo?: "IVA_BASICO" | "IVA_MINIMO" | "IVA_EXENTO";
   codigo?: string;
   unidad?: string;
+  /** The sale's line goes to this active cost center when the tax authority accepts the CFE. */
+  centro_costo_codigo?: string;
 }
 
 export interface ReferenciaComprobante {
@@ -363,7 +369,10 @@ export interface EmisionEntrada {
   receptor?: Receptor | null;
   referencias?: ReferenciaComprobante[];
   adenda?: string;
+  /** Gives the cost center of the lines that bring none (not the e-invoicing account). */
   unidad_externa?: string;
+  /** The cost center of the lines that bring none; it wins over `unidad_externa`. */
+  centro_costo_codigo?: string;
 }
 
 export type EstadoEmision = "solicitada" | "enviada" | "aceptada" | "rechazada" | "fallida";
@@ -423,9 +432,132 @@ export interface LineaGasto {
   importe: string;
 }
 
+/** The month's documents by issue date. */
+export interface ComprobantesMes {
+  /** Captured or waiting for approval. */
+  por_registrar: number;
+  observados: number;
+  registrados: number;
+}
+
+/** A tax withheld in the month and its return: `pendiente` is not declared yet. */
+export interface RetencionMes {
+  impuesto: string;
+  estado: "pendiente" | "declarada" | "pagada";
+  importe: string;
+}
+
+/** Where the books of a month stand (`GET /v1/lectura/mes`). */
+export interface LecturaMes {
+  anio: number;
+  mes: number;
+  moneda: string;
+  periodo_cerrado: boolean;
+  comprobantes: ComprobantesMes;
+  retenciones: RetencionMes[];
+}
+
+export interface MesTesoreria {
+  anio: number;
+  mes: number;
+  cobrado: string;
+  /** What the payments settled of the invoices, the withholdings included. */
+  pagado: string;
+}
+
+/** Collected and paid each month of a range (`GET /v1/lectura/tesoreria`), the empty months at zero. */
+export interface LecturaTesoreria {
+  moneda: string;
+  meses: MesTesoreria[];
+}
+
 /** The expenses of a range per account and cost center, and how many purchases were unusual. */
 export interface LecturaGastos {
   moneda: string;
   desvios: number;
   lineas: LineaGasto[];
+}
+
+/**
+ * A charge with a balance (`GET /v1/partidas-abiertas`): an invoice or note not fully collected or paid, or an
+ * opening balance. `documento` and `tercero` come only when the calling system knows them.
+ */
+/** A cash desk, bank or card account of the connected system assigned to a treasury account of the books. */
+export interface MapeoTesoreria {
+  sistema: string;
+  cuenta_tesoreria: string;
+  razon_social_id: string;
+  cuenta_tesoreria_id: string;
+}
+
+/** Part of a collection or refund for one document: `documento_id` or `documento` (one of the two). */
+export interface Aplicacion {
+  importe: Monto;
+  documento_id?: string;
+  documento?: Referencia;
+}
+
+/** What the customer withheld from a collection (for example `IVA`). */
+export interface RetencionAplicada {
+  impuesto: string;
+  importe: Monto;
+}
+
+export interface Cheque {
+  banco?: string;
+  numero?: string;
+  fecha_pago?: Fecha;
+}
+
+/**
+ * `POST /v1/cobros` and `/v1/pagos`: money the connected system collected or gave back. `importe` is the money that
+ * moved; the documents are settled for it plus `retenciones_aplicadas`. Map `cuenta_tesoreria` first
+ * (`masters.mapTreasury`).
+ */
+export interface MovimientoTesoreriaEntrada {
+  fecha: Fecha;
+  tercero: Referencia;
+  medio: "efectivo" | "transferencia" | "cheque" | "cheque_diferido" | "tarjeta" | "pasarela" | "otro";
+  moneda: string;
+  importe: Monto;
+  origen: Referencia;
+  cuenta_tesoreria?: string;
+  tipo_cambio?: string;
+  cheque?: Cheque;
+  aplicaciones?: Aplicacion[];
+  unidad_externa?: string;
+  retenciones_aplicadas?: RetencionAplicada[];
+  devolucion?: boolean;
+}
+
+/** A collection or refund as the books have it: what it applied, what waits for a document, what is left. */
+export interface ResultadoTesoreria {
+  id: string;
+  resultado: "creado" | "conciliado" | "en_aprobacion";
+  importe_bruto: string;
+  retenciones: { impuesto: string; importe: string; resguardo?: Referencia }[];
+  importe_neto: string;
+  aplicaciones: Aplicacion[];
+  /** Parts waiting for a document the books do not have yet; applied when it is posted. */
+  pendientes?: Aplicacion[];
+  saldo_a_cuenta: string;
+  origenes: Referencia[];
+  /** The books had similar movements: a person checks it was not registered twice. */
+  revisar?: boolean;
+  anulado?: boolean;
+}
+
+export interface PartidaAbierta {
+  id: string;
+  /** `null` in an opening balance; the id to apply collections and payments to. */
+  documento_id: string | null;
+  documento?: Referencia;
+  lado: "cobrar" | "pagar";
+  tercero?: Referencia;
+  id_fiscal: string;
+  moneda: string;
+  importe_original: string;
+  saldo: string;
+  emision: string;
+  vencimiento: string;
 }
