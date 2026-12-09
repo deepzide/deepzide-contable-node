@@ -432,6 +432,45 @@ export interface LineaGasto {
   importe: string;
 }
 
+/** The month's documents by issue date. */
+export interface ComprobantesMes {
+  /** Captured or waiting for approval. */
+  por_registrar: number;
+  observados: number;
+  registrados: number;
+}
+
+/** A tax withheld in the month and its return: `pendiente` is not declared yet. */
+export interface RetencionMes {
+  impuesto: string;
+  estado: "pendiente" | "declarada" | "pagada";
+  importe: string;
+}
+
+/** Where the books of a month stand (`GET /v1/lectura/mes`). */
+export interface LecturaMes {
+  anio: number;
+  mes: number;
+  moneda: string;
+  periodo_cerrado: boolean;
+  comprobantes: ComprobantesMes;
+  retenciones: RetencionMes[];
+}
+
+export interface MesTesoreria {
+  anio: number;
+  mes: number;
+  cobrado: string;
+  /** What the payments settled of the invoices, the withholdings included. */
+  pagado: string;
+}
+
+/** Collected and paid each month of a range (`GET /v1/lectura/tesoreria`), the empty months at zero. */
+export interface LecturaTesoreria {
+  moneda: string;
+  meses: MesTesoreria[];
+}
+
 /** The expenses of a range per account and cost center, and how many purchases were unusual. */
 export interface LecturaGastos {
   moneda: string;

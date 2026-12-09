@@ -34,7 +34,9 @@ import type {
   EventoRecibido,
   Fecha,
   LecturaGastos,
+  LecturaMes,
   LecturaResultado,
+  LecturaTesoreria,
   MapeoUnidad,
   Momento,
   PartidaAbierta,
@@ -611,6 +613,18 @@ export class Reading extends Resource {
   async expenses(desde: Fecha, hasta: Fecha, options: ReadingFilters = {}): Promise<LecturaGastos> {
     const params = { desde, hasta, centro_costo_id: options.centroCostoId };
     return (await this.client.request<LecturaGastos>("GET", "v1/lectura/gastos", { ...options, params })).data;
+  }
+
+  /** Where the books of a month stand: its period, its documents and its withholding returns. */
+  async month(anio: number, mes: number, options: CallOptions = {}): Promise<LecturaMes> {
+    const params = { anio, mes };
+    return (await this.client.request<LecturaMes>("GET", "v1/lectura/mes", { ...options, params })).data;
+  }
+
+  /** Collected and paid each month of the range (at most 24 months), in the functional currency. */
+  async cash(desde: Fecha, hasta: Fecha, options: CallOptions = {}): Promise<LecturaTesoreria> {
+    const params = { desde, hasta };
+    return (await this.client.request<LecturaTesoreria>("GET", "v1/lectura/tesoreria", { ...options, params })).data;
   }
 }
 

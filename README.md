@@ -197,6 +197,17 @@ gastos.desvios; // compras del rango fuera del rango habitual del proveedor
 gastos.lineas; // [{ rubro, cuenta_codigo, cuenta_nombre, centro_costo_id, importe }]
 ```
 
+El estado de un mes y lo cobrado y pagado en cada mes, para la tarjeta del tablero:
+
+```ts
+const mes = await client.reading.month(2026, 11);
+mes.periodo_cerrado, mes.comprobantes.por_registrar, mes.comprobantes.observados;
+mes.retenciones; // [{ impuesto, estado: "pendiente" | "declarada" | "pagada", importe }]
+
+const caja = await client.reading.cash("2026-01-01", "2026-12-31"); // como máximo 24 meses
+caja.meses; // [{ anio, mes, cobrado, pagado }], los meses sin movimientos en cero
+```
+
 `compararCon` acepta `periodo_anterior`, `anio_anterior` o `presupuesto` (este último devuelve `comparacion` en `null` mientras el servicio no guarde presupuestos).
 
 ### Partidas abiertas

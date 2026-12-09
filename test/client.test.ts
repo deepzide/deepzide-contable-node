@@ -419,6 +419,22 @@ describe("reading", () => {
     assert.deepEqual(query(second?.url), { desde: "2026-11-01", hasta: "2026-11-30", centro_costo_id: "c-7" });
     assert.deepEqual([found.resultado, expenses.desvios], ["450.00", 0]);
   });
+
+  test("the month and the cash per month", async () => {
+    const { client, fake } = harness();
+    fake.answers.push(
+      reply(200, { anio: 2026, mes: 11, periodo_cerrado: false, retenciones: [] }),
+      reply(200, { moneda: "UYU", meses: [{ anio: 2026, mes: 11, cobrado: "300.00", pagado: "0.00" }] }),
+    );
+
+    const month = await client.reading.month(2026, 11);
+    const cash = await client.reading.cash("2026-11-01", "2026-11-30");
+
+    const [first, second] = fake.api;
+    assert.equal(first?.url, `${BASE}/v1/lectura/mes?anio=2026&mes=11`);
+    assert.equal(second?.url, `${BASE}/v1/lectura/tesoreria?desde=2026-11-01&hasta=2026-11-30`);
+    assert.deepEqual([month.periodo_cerrado, cash.meses[0]?.cobrado], [false, "300.00"]);
+  });
 });
 
 describe("emissions", () => {

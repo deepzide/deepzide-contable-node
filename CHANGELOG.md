@@ -2,9 +2,12 @@
 
 Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versiones: [SemVer](https://semver.org/lang/es/).
 
-## 1.1.0-rc.6 (sin publicar)
+## 1.1.0-rc.7 (sin publicar)
 
-Contrato `contable-conector-v1` (`1.1.0-rc.6`). Equivale a `deepzide-contable` 1.1.0rc6 de Python. Compatible con 1.1.0-rc.5.
+Contrato `contable-conector-v1` (`1.1.0-rc.7`). Equivale a `deepzide-contable` 1.1.0rc7 de Python. Compatible con 1.1.0-rc.5. Incluye lo del contrato `1.1.0-rc.6`, que no se publicó por separado.
+
+- `client.reading.month(anio, mes)` (`GET /v1/lectura/mes`, tipo `LecturaMes`): cómo está la contabilidad de un mes. Trae si el período está cerrado, los comprobantes del mes (por registrar, observados y registrados) y cada retención con su liquidación (`pendiente`, `declarada` o `pagada`).
+- `client.reading.cash(desde, hasta)` (`GET /v1/lectura/tesoreria`, tipo `LecturaTesoreria`): lo cobrado y lo pagado en cada mes del rango, de hasta 24 meses, en la moneda funcional.
 
 - `client.treasury.openItems(...)` (`GET /v1/partidas-abiertas`, scope `contable.tesoreria.leer`, tipo `PartidaAbierta`): lo que los terceros todavía deben o se les debe según el contable, página tras página. Filtra por `lado` (`cobrar`, `pagar`), `terceroIdExterno` (el id del tercero en el sistema que consulta) e `idFiscal`. El dinero a cuenta no aparece.
 - `centro_costo_codigo` (opcional) en `EmisionEntrada` y `LineaEmision`: cuando la DGI acepta el CFE, cada línea de la venta queda en ese centro de costo (el de la línea, si no el de la emisión, si no el del mapeo de `unidad_externa`). Un código desconocido o inactivo responde `ValidationError`.
