@@ -37,6 +37,7 @@ import type {
   LecturaResultado,
   MapeoUnidad,
   Momento,
+  PartidaAbierta,
   Sobre,
   Suscripcion,
   Tercero,
@@ -192,6 +193,7 @@ export class ConnectorClient {
   readonly erpEvents: ErpEvents;
   readonly subscriptions: Subscriptions;
   readonly reading: Reading;
+  readonly treasury: Treasury;
   readonly #settings: Settings;
 
   /** @param shared internal: the settings and token of the client this one comes from (`forLegalEntity`). */
@@ -218,6 +220,7 @@ export class ConnectorClient {
     this.erpEvents = new ErpEvents(this);
     this.subscriptions = new Subscriptions(this);
     this.reading = new Reading(this);
+    this.treasury = new Treasury(this);
   }
 
   /** The same client (and token) with another default legal entity. */
@@ -608,6 +611,32 @@ export class Reading extends Resource {
   async expenses(desde: Fecha, hasta: Fecha, options: ReadingFilters = {}): Promise<LecturaGastos> {
     const params = { desde, hasta, centro_costo_id: options.centroCostoId };
     return (await this.client.request<LecturaGastos>("GET", "v1/lectura/gastos", { ...options, params })).data;
+  }
+}
+
+/** Filters of `treasury.openItems`. */
+export interface OpenItemFilters extends CallOptions {
+  lado?: "cobrar" | "pagar";
+  /** The counterparty's id in the calling system (replicated with `counterparties.replicate`). */
+  terceroIdExterno?: string;
+  idFiscal?: string;
+  pageSize?: number;
+}
+
+/**
+ * `/v1/partidas-abiertas`: what counterparties still owe or are owed, as the books say. Needs the
+ * `contable.tesoreria.leer` scope.
+ */
+export class Treasury extends Resource {
+  /** Every charge with a balance, page after page; an unknown `terceroIdExterno` lists nothing. */
+  openItems(filters: OpenItemFilters = {}): AsyncGenerator<PartidaAbierta> {
+    const params = {
+      lado: filters.lado,
+      tercero_id_externo: filters.terceroIdExterno,
+      id_fiscal: filters.idFiscal,
+      limite: filters.pageSize ?? 100,
+    };
+    return this.client.paginate<PartidaAbierta>("v1/partidas-abiertas", params, filters);
   }
 }
 

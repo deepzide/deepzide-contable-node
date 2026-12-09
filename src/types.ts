@@ -97,6 +97,8 @@ export interface LineaDocumento {
   descuento?: Monto;
   impuesto_codigo?: string;
   centro_costo_id?: string | null;
+  /** An active cost center by its code, instead of `centro_costo_id` (an ERP that keeps its centers). */
+  centro_costo_codigo?: string;
   unidad_externa?: string;
   cuenta_sugerida?: string;
 }
@@ -136,6 +138,8 @@ export interface DocumentoEntrada {
   vencimientos?: Vencimiento[];
   referencias?: Record<string, unknown>;
   unidad_externa?: string;
+  /** The cost center of the lines that bring none; it wins over `unidad_externa`. */
+  centro_costo_codigo?: string;
   lote?: Record<string, unknown>;
   liquidacion?: Record<string, unknown>;
   condicion_pago?: CondicionPago;
@@ -339,6 +343,8 @@ export interface LineaEmision {
   impuesto_codigo?: "IVA_BASICO" | "IVA_MINIMO" | "IVA_EXENTO";
   codigo?: string;
   unidad?: string;
+  /** The sale's line goes to this active cost center when the tax authority accepts the CFE. */
+  centro_costo_codigo?: string;
 }
 
 export interface ReferenciaComprobante {
@@ -363,7 +369,10 @@ export interface EmisionEntrada {
   receptor?: Receptor | null;
   referencias?: ReferenciaComprobante[];
   adenda?: string;
+  /** Gives the cost center of the lines that bring none (not the e-invoicing account). */
   unidad_externa?: string;
+  /** The cost center of the lines that bring none; it wins over `unidad_externa`. */
+  centro_costo_codigo?: string;
 }
 
 export type EstadoEmision = "solicitada" | "enviada" | "aceptada" | "rechazada" | "fallida";
@@ -428,4 +437,23 @@ export interface LecturaGastos {
   moneda: string;
   desvios: number;
   lineas: LineaGasto[];
+}
+
+/**
+ * A charge with a balance (`GET /v1/partidas-abiertas`): an invoice or note not fully collected or paid, or an
+ * opening balance. `documento` and `tercero` come only when the calling system knows them.
+ */
+export interface PartidaAbierta {
+  id: string;
+  /** `null` in an opening balance; the id to apply collections and payments to. */
+  documento_id: string | null;
+  documento?: Referencia;
+  lado: "cobrar" | "pagar";
+  tercero?: Referencia;
+  id_fiscal: string;
+  moneda: string;
+  importe_original: string;
+  saldo: string;
+  emision: string;
+  vencimiento: string;
 }

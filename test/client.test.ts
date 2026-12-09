@@ -164,6 +164,25 @@ describe("documents", () => {
     assert.equal(new URL(fake.api[0]?.url ?? "").searchParams.get("modificado_desde"), "2026-12-01T10:00:00.000Z");
   });
 
+  test("open items filter by side and counterparty", async () => {
+    const { client, fake } = harness();
+    fake.answers.push(reply(200, { datos: [{ id: "p-1", saldo: "1220.00", documento_id: "d-1" }], siguiente: null }));
+
+    const found = await collect(client.treasury.openItems({ lado: "cobrar", terceroIdExterno: "CLI-5" }));
+
+    const url = new URL(fake.api[0]?.url ?? "");
+    assert.deepEqual(
+      found.map((item) => item.saldo),
+      ["1220.00"],
+    );
+    assert.ok(url.pathname.endsWith("/v1/partidas-abiertas"));
+    assert.deepEqual(Object.fromEntries(url.searchParams), {
+      lado: "cobrar",
+      tercero_id_externo: "CLI-5",
+      limite: "100",
+    });
+  });
+
   test("findByExternalId answers null when absent", async () => {
     const { client, fake } = harness({ maxRetries: 0 });
     fake.answers.push(reply(404, { codigo: "NO_ENCONTRADO" }), reply(200, { id: "d-1" }), reply(500));

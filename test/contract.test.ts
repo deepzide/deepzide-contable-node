@@ -73,6 +73,7 @@ for (const name of [
   "LineaEmision",
   "LecturaResultado",
   "LecturaGastos",
+  "PartidaAbierta",
 ]) {
   test(`${name} matches its schema`, () => {
     const schema = contract.components.schemas[name];
