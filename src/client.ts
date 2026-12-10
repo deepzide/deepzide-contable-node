@@ -23,6 +23,7 @@ import type {
   BaseComparacion,
   CentroCosto,
   CentroCostoReplica,
+  ConciliacionOrdenCompra,
   Correccion,
   Cuenta,
   Documento,
@@ -41,7 +42,10 @@ import type {
   MapeoUnidad,
   Momento,
   MovimientoTesoreriaEntrada,
+  OrdenCompra,
   PartidaAbierta,
+  Remito,
+  ResultadoRemito,
   ResultadoTesoreria,
   Sobre,
   Suscripcion,
@@ -146,6 +150,21 @@ export interface ReplicaResult {
   created: boolean;
 }
 
+/** `PUT /v1/ordenes-compra`: the order's three-way match as the books have it after the replica. */
+export interface PurchaseOrderResult {
+  conciliacion: ConciliacionOrdenCompra;
+  /** 201 when the order was created, 200 when updated (or an older version was ignored). */
+  status: number;
+  created: boolean;
+}
+
+/** `PUT /v1/remitos`: the receipt's `id` and the match of its order (`null` while the order has not arrived). */
+export interface GoodsReceiptResult {
+  remito: ResultadoRemito;
+  status: number;
+  created: boolean;
+}
+
 export interface CostCenterResult {
   centro: CentroCosto;
   /** 201 when the cost center was created, 200 when updated. */
@@ -205,6 +224,7 @@ export class ConnectorClient {
   readonly emissions: Emissions;
   readonly counterparties: Counterparties;
   readonly masters: Masters;
+  readonly purchases: Purchases;
   readonly events: Events;
   readonly erpEvents: ErpEvents;
   readonly subscriptions: Subscriptions;
@@ -232,6 +252,7 @@ export class ConnectorClient {
     this.emissions = new Emissions(this);
     this.counterparties = new Counterparties(this);
     this.masters = new Masters(this);
+    this.purchases = new Purchases(this);
     this.events = new Events(this);
     this.erpEvents = new ErpEvents(this);
     this.subscriptions = new Subscriptions(this);
@@ -563,6 +584,43 @@ export class Counterparties extends Resource {
   list(filters: { idFiscal?: string; pageSize?: number } & CallOptions = {}): AsyncGenerator<Record<string, unknown>> {
     const params = { id_fiscal: filters.idFiscal, limite: filters.pageSize ?? 100 };
     return this.client.paginate<Record<string, unknown>>("v1/terceros", params, filters);
+  }
+}
+
+/**
+ * `/v1/ordenes-compra` and `/v1/remitos`: purchase orders and goods receipts for the three-way match. The supplier
+ * must be replicated first (`client.counterparties.replicate`). The result of the match also arrives as
+ * `orden_compra.conciliada` each time it changes.
+ */
+export class Purchases extends Resource {
+  /** Create or update the order (an older `version_externa` is ignored by the service). */
+  async replicateOrder(
+    sistema: string,
+    idExterno: string,
+    orden: OrdenCompra,
+    options: CallOptions = {},
+  ): Promise<PurchaseOrderResult> {
+    const path = `v1/ordenes-compra/${segment(sistema)}/${segment(idExterno)}`;
+    const response = await this.client.request<ConciliacionOrdenCompra>("PUT", path, {
+      json: orden,
+      legalEntityId: options.legalEntityId,
+    });
+    return { conciliacion: response.data, status: response.status, created: response.status === 201 };
+  }
+
+  /** Create or update the receipt; one that names an order that has not arrived waits for it. */
+  async replicateReceipt(
+    sistema: string,
+    idExterno: string,
+    remito: Remito,
+    options: CallOptions = {},
+  ): Promise<GoodsReceiptResult> {
+    const path = `v1/remitos/${segment(sistema)}/${segment(idExterno)}`;
+    const response = await this.client.request<ResultadoRemito>("PUT", path, {
+      json: remito,
+      legalEntityId: options.legalEntityId,
+    });
+    return { remito: response.data, status: response.status, created: response.status === 201 };
   }
 }
 
