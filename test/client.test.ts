@@ -279,6 +279,56 @@ describe("documents", () => {
   });
 });
 
+describe("purchases", () => {
+  test("purchase orders and receipts are replicated by their origin", async () => {
+    const { client, fake } = harness();
+    const match = {
+      orden_compra: { sistema: "uruframe", id_externo: "OC 587" },
+      numero: "OC-0587",
+      resultado: "pendiente",
+      motivo: null,
+      moneda: "UYU",
+      pedido: "8000.00",
+      recibido: "0.00",
+      facturado: "0.00",
+      documentos: [],
+    };
+    fake.answers.push(
+      reply(201, match),
+      reply(200, { id: "r-1", orden_compra: { ...match, resultado: "parcial", recibido: "4000.00" } }),
+    );
+    const supplier = { sistema: "uruframe", id_externo: "PROV-7" };
+
+    const order = await client.purchases.replicateOrder("uruframe", "OC 587", {
+      numero: "OC-0587",
+      fecha: "2026-11-02",
+      proveedor: supplier,
+      moneda: "UYU",
+      estado: "abierta",
+      lineas: [{ numero: 1, descripcion: "Harina", cantidad: "10", precio_unitario: "800.00" }],
+      version_externa: 1,
+    });
+    const receipt = await client.purchases.replicateReceipt("uruframe", "R-1", {
+      numero: "R-1",
+      fecha: "2026-11-05",
+      proveedor: supplier,
+      orden_compra: { sistema: "uruframe", id_externo: "OC 587" },
+      lineas: [{ linea_oc: 1, cantidad_recibida: "5" }],
+      version_externa: 1,
+    });
+
+    const [first, second] = fake.api;
+    assert.deepEqual(
+      [first?.method, first?.url, second?.method, second?.url],
+      ["PUT", `${BASE}/v1/ordenes-compra/uruframe/OC%20587`, "PUT", `${BASE}/v1/remitos/uruframe/R-1`],
+    );
+    assert.deepEqual(JSON.parse(second?.body ?? "{}").lineas, [{ linea_oc: 1, cantidad_recibida: "5" }]);
+    assert.deepEqual([order.created, order.conciliacion.resultado], [true, "pendiente"]);
+    assert.equal(receipt.created, false);
+    assert.equal(receipt.remito.orden_compra?.recibido, "4000.00");
+  });
+});
+
 describe("cost centers kept by the ERP", () => {
   test("are replicated by their code", async () => {
     const { client, fake } = harness();

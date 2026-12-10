@@ -2,6 +2,15 @@
 
 Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versiones: [SemVer](https://semver.org/lang/es/).
 
+## 1.1.0-rc.12 (sin publicar)
+
+Contrato `contable-conector-v1` (`1.1.0-rc.12`). Equivale a `deepzide-contable` 1.1.0rc12 de Python. Compatible con 1.1.0-rc.8. Incluye lo de los contratos `1.1.0-rc.9` a `1.1.0-rc.11`, que no se publicaron por separado.
+
+- `client.purchases.replicateOrder(sistema, idExterno, orden)` (`PUT /v1/ordenes-compra`, scope `contable.maestros.escribir`) y `client.purchases.replicateReceipt(sistema, idExterno, remito)` (`PUT /v1/remitos`): el cruce de tres vías con las facturas del proveedor. Devuelven `PurchaseOrderResult` (`conciliacion`, `status`, `created`) y `GoodsReceiptResult` (`remito`, con el cruce de su orden). Tipos `OrdenCompra`, `LineaOrdenCompra`, `Remito`, `LineaRemito`, `ConciliacionOrdenCompra` (también los `datos` de `orden_compra.conciliada`), `DocumentoConciliado` y `ResultadoRemito`.
+- `iva` en `LecturaMes` (tipo `IvaMes`): la liquidación de IVA del mes, con `estado`, `neto`, `a_pagar` y `saldo_a_favor`.
+- `enlace` en `Documento` y `ResultadoTesoreria`: el enlace estable a la interfaz web del contable, o `null` si la organización no la configuró.
+- El servicio procesa `inventario.cerrado` e `importacion.*`. Tipos nuevos para sus `datos`: `InventarioCerrado` (con `Merma`) y `EventoImportacion` (con `ConceptoImportacion` y `CostoFinal`).
+
 ## 1.1.0-rc.8 (sin publicar)
 
 Contrato `contable-conector-v1` (`1.1.0-rc.8`). Equivale a `deepzide-contable` 1.1.0rc8 de Python. Compatible con 1.1.0-rc.7.

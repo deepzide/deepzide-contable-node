@@ -13,7 +13,7 @@ Cliente de TypeScript y JavaScript del conector del **Servicio de Contabilidad D
 - **Credenciales:** las da un administrador de la organización en el servicio contable (`client_id` y `client_secret` del conector).
 - **Otros lenguajes:** hay un SDK de Python equivalente, [`deepzide-contable`](https://pypi.org/project/deepzide-contable/), que arma las mismas claves de idempotencia y verifica las mismas firmas.
 
-Cubre las operaciones de la **fase 1** (documentos, terceros, plan de cuentas, centros de costo, mapeo de locales, eventos y suscripciones) y la **emisión de CFE** (fase 2). Las de tesorería, órdenes de compra y remitos (fase 3) se agregan cuando el servicio las publique.
+Cubre las operaciones de la **fase 1** (documentos, terceros, plan de cuentas, centros de costo, mapeo de locales, eventos y suscripciones), la **emisión de CFE**, la lectura para tableros, los cobros y devoluciones, y las **órdenes de compra y remitos** (fase 2).
 
 ## Instalación
 
@@ -203,6 +203,7 @@ El estado de un mes y lo cobrado y pagado en cada mes, para la tarjeta del table
 const mes = await client.reading.month(2026, 11);
 mes.periodo_cerrado, mes.comprobantes.por_registrar, mes.comprobantes.observados;
 mes.retenciones; // [{ impuesto, estado: "pendiente" | "declarada" | "pagada", importe }]
+mes.iva; // { estado, neto, a_pagar, saldo_a_favor }: pendiente muestra lo que tomaría declararla hoy
 
 const caja = await client.reading.cash("2026-01-01", "2026-12-31"); // como máximo 24 meses
 caja.meses; // [{ anio, mes, cobrado, pagado }], los meses sin movimientos en cero
@@ -259,6 +260,36 @@ await client.treasury.cancelCollection("uruframe", "CP-1"); // asiento de revers
 - **Errores:** `ValidationError` con `CUENTA_TESORERIA_NO_MAPEADA` o `TERCERO_NO_REPLICADO`; `ConflictError` con `COBRO_CONCILIADO` al anular algo que el banco ya concilió.
 - Los pagos a proveedores se hacen en el contable: `POST /v1/pagos` solo acepta devoluciones.
 
+### Órdenes de compra y remitos
+
+El servicio cruza la orden, lo recibido y las facturas del proveedor (tres vías). Necesita `contable.maestros.escribir`, y el proveedor replicado antes con `client.counterparties.replicate`. Una versión externa menor o igual a la aplicada se ignora.
+
+```ts
+const proveedor = { sistema: "uruframe", id_externo: "PROV-7" };
+const orden = await client.purchases.replicateOrder("uruframe", "OC-0587", {
+  numero: "OC-0587",
+  fecha: "2026-11-02",
+  proveedor,
+  moneda: "UYU",
+  estado: "abierta",
+  lineas: [{ numero: 1, descripcion: "Harina 25 kg", cantidad: "10", precio_unitario: "800.00" }],
+  version_externa: 3,
+});
+orden.conciliacion.resultado; // pendiente | parcial | cerrada | diferencia (con su motivo)
+
+const remito = await client.purchases.replicateReceipt("uruframe", "R-1", {
+  numero: "R-1",
+  fecha: "2026-11-05",
+  proveedor,
+  orden_compra: { sistema: "uruframe", id_externo: "OC-0587" },
+  lineas: [{ linea_oc: 1, cantidad_recibida: "10" }],
+  version_externa: 1,
+});
+remito.remito.orden_compra; // el cruce de su orden, o null si la orden todavía no llegó
+```
+
+La factura del proveedor se vincula a la orden si la nombra en `referencias.orden_compra` al enviarla con `client.documents.create`, si una persona la vincula en el servicio, o si es la única orden abierta del proveedor en su moneda cuyo pendiente coincide con su neto. Cada vez que el cruce cambia, llega el evento `orden_compra.conciliada` con `ConciliacionOrdenCompra` en `datos`.
+
 ### Informar hechos del ERP
 
 Lo que no tiene endpoint propio (inventario, cajas, socios, sueldos, importaciones, unidades y estado fiscal) va por `client.erpEvents.send`. El `id` del evento es la clave de idempotencia: reenviarlo es seguro.
@@ -291,7 +322,31 @@ await client.erpEvents.send({
 
 Con `centro_costo_codigo` el local queda mapeado a ese centro activo; sin él, uno nuevo espera a que el contador lo mapee en el servicio, y uno ya mapeado solo toma el nombre.
 
-Cada tipo exige el scope de su familia (`contable.documentos.escribir` para `comprobante.estado_fiscal`, `contable.maestros.escribir` para `unidad.*`). Hoy el servicio procesa `comprobante.estado_fiscal`, `unidad.creada` y `unidad.modificada`; los demás tipos rechazan con `ValidationError` y `codigo` `TIPO_NO_SOPORTADO` hasta su fase. El servicio lo procesa en segundo plano: si el comprobante todavía no llegó, el evento queda fallido y la organización lo reintenta desde el servicio.
+El cierre de inventario del mes (`InventarioCerrado`, scope `contable.inventario.escribir`) va valorizado por el ERP; otro con el mismo `origen` lo reemplaza:
+
+```ts
+import type { InventarioCerrado } from "@deepzide/contable";
+
+const cierre: InventarioCerrado = {
+  periodo_desde: "2026-11-01",
+  periodo_hasta: "2026-11-30",
+  costo_vendido: "125000.00",
+  mermas: [{ tipo: "vencimiento", importe: "800.00" }],
+  varianza: "-150.00", // positiva si el conteo encontró más que los libros
+  stock_valorizado: "410000.00",
+};
+await client.erpEvents.send({
+  id: crypto.randomUUID(),
+  tipo: "inventario.cerrado",
+  ocurrido: new Date(),
+  origen: { sistema: "uruframe", id_externo: "INV-2026-11" },
+  datos: { ...cierre },
+});
+```
+
+Cada paso de una carpeta de importación (`EventoImportacion`, scope `contable.importaciones.escribir`) es un `importacion.anticipo`, `.embarque`, `.despacho`, `.gasto` o `.cierre`, con `carpeta`, `fecha`, `moneda`, `tipo_cambio`, `importe` y `concepto`; el cierre lleva `costo_final`.
+
+Cada tipo exige el scope de su familia (`contable.documentos.escribir` para `comprobante.estado_fiscal`, `contable.maestros.escribir` para `unidad.*`). Hoy el servicio procesa `comprobante.estado_fiscal`, `unidad.creada`, `unidad.modificada`, `inventario.cerrado` e `importacion.*`; los demás tipos rechazan con `ValidationError` y `codigo` `TIPO_NO_SOPORTADO` hasta su fase. El servicio lo procesa en segundo plano: si el comprobante todavía no llegó, el evento queda fallido y la organización lo reintenta desde el servicio.
 
 ### Errores
 

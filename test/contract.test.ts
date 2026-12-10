@@ -18,6 +18,7 @@ const read = (path: string): string => readFileSync(new URL(path, ROOT), "utf8")
 interface Schema {
   properties?: Record<string, Schema>;
   required?: string[];
+  items?: Schema;
 }
 
 const contract = parse(read("contract/contable-conector-v1.openapi.yaml")) as {
@@ -79,11 +80,32 @@ for (const name of [
   "MovimientoTesoreriaEntrada",
   "ResultadoTesoreria",
   "Aplicacion",
+  "OrdenCompra",
+  "Remito",
+  "ConciliacionOrdenCompra",
+  "ResultadoRemito",
+  "InventarioCerrado",
+  "EventoImportacion",
 ]) {
   test(`${name} matches its schema`, () => {
     const schema = contract.components.schemas[name];
     assert.ok(schema, `${name} is not in the contract`);
     check(name, schema, name);
+  });
+}
+
+for (const [typed, name, field] of [
+  ["IvaMes", "LecturaMes", "iva"],
+  ["LineaOrdenCompra", "OrdenCompra", "lineas"],
+  ["LineaRemito", "Remito", "lineas"],
+  ["DocumentoConciliado", "ConciliacionOrdenCompra", "documentos"],
+  ["Merma", "InventarioCerrado", "mermas"],
+  ["CostoFinal", "EventoImportacion", "costo_final"],
+] as const) {
+  test(`${typed} matches ${name}.${field}`, () => {
+    const definition = contract.components.schemas[name]?.properties?.[field];
+    assert.ok(definition, `${name}.${field} is not in the contract`);
+    check(typed, definition.items ?? definition, `${name}.${field}`);
   });
 }
 

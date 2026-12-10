@@ -175,6 +175,8 @@ export interface Documento {
   ajustado: boolean;
   creado: string;
   modificado: string;
+  /** A stable link to the document in the accountant's web app (contract 1.1.0-rc.10); `null` without one. */
+  enlace?: string | null;
 }
 
 /** A reclassification of one line, identified by its `numero`. */
@@ -322,6 +324,135 @@ export interface UnidadErp {
   centro_costo_codigo?: string | null;
 }
 
+export interface Merma {
+  /** How the system names it: `vencimiento`, `rotura`… */
+  tipo: string;
+  importe: Monto;
+}
+
+/**
+ * `datos` of `inventario.cerrado` (processed since contract 1.1.0-rc.12): the period's periodic inventory. The close
+ * is the event's `origen.id_externo`: another with the same origin replaces it. With `unidad_externa` the location
+ * must be mapped; without it the books compare `stock_valorizado` with the inventory account.
+ */
+export interface InventarioCerrado {
+  periodo_desde: Fecha;
+  periodo_hasta: Fecha;
+  costo_vendido: Monto;
+  stock_valorizado: Monto;
+  unidad_externa?: string;
+  mermas?: Merma[];
+  /** Positive when the count found more than the books. */
+  varianza?: Monto;
+}
+
+export type ConceptoImportacion =
+  | "anticipo"
+  | "mercaderia"
+  | "flete"
+  | "seguro"
+  | "despachante"
+  | "impuesto_credito"
+  | "impuesto_costo"
+  | "otro";
+
+export interface CostoFinal {
+  articulo?: Referencia;
+  cantidad?: Monto;
+  costo_total?: Monto;
+  costo_unitario?: Monto;
+}
+
+/**
+ * `datos` of `importacion.*` (processed since contract 1.1.0-rc.12): one step of an import folder. Outside
+ * `importacion.anticipo` and `importacion.cierre`, an `importe` needs its `concepto`. `costo_final` goes only in
+ * `importacion.cierre`.
+ */
+export interface EventoImportacion {
+  carpeta: Referencia;
+  fecha: Fecha;
+  moneda: string;
+  incoterm?: string;
+  tipo_cambio?: Monto | null;
+  importe?: Monto;
+  concepto?: ConceptoImportacion;
+  documento?: Referencia;
+  costo_final?: CostoFinal[];
+}
+
+export interface LineaOrdenCompra {
+  numero: number;
+  descripcion: string;
+  cantidad: Monto;
+  precio_unitario: Monto;
+  articulo?: Referencia;
+  /** The delivery location. */
+  unidad_externa?: string;
+}
+
+/** A purchase order for `PUT /v1/ordenes-compra` (contract 1.1.0-rc.11). The supplier must be replicated first. */
+export interface OrdenCompra {
+  numero: string;
+  fecha: Fecha;
+  proveedor: Referencia;
+  moneda: string;
+  lineas: LineaOrdenCompra[];
+  estado: "abierta" | "parcial" | "cerrada" | "anulada";
+  version_externa: number;
+}
+
+export interface LineaRemito {
+  /** The order line it receives; without it, `costo_unitario` values it. */
+  linea_oc?: number;
+  articulo?: Referencia;
+  cantidad_recibida?: Monto;
+  costo_unitario?: Monto;
+}
+
+/** A goods receipt for `PUT /v1/remitos` (contract 1.1.0-rc.11). One that arrives before its order waits. */
+export interface Remito {
+  numero: string;
+  fecha: Fecha;
+  proveedor: Referencia;
+  lineas: LineaRemito[];
+  version_externa: number;
+  orden_compra?: Referencia;
+  unidad_externa?: string;
+}
+
+export interface DocumentoConciliado {
+  documento_id?: string;
+  tipo_comprobante?: string;
+  serie?: string;
+  numero?: string;
+  neto?: string;
+  rechazado?: boolean;
+}
+
+/**
+ * The three-way match of an order (contract 1.1.0-rc.11), also the `datos` of `orden_compra.conciliada`.
+ * `pendiente`: no invoice linked. `cerrada`: everything ordered was received and invoiced within the tolerance.
+ * `diferencia`: invoiced more than received, or an invoice in another currency. `parcial`: the rest.
+ */
+export interface ConciliacionOrdenCompra {
+  orden_compra: Referencia;
+  numero: string;
+  resultado: "pendiente" | "parcial" | "cerrada" | "diferencia";
+  moneda: string;
+  pedido: string;
+  recibido: string;
+  facturado: string;
+  documentos: DocumentoConciliado[];
+  /** Why there is a difference, for a person. */
+  motivo?: string | null;
+}
+
+export interface ResultadoRemito {
+  id?: string;
+  /** The match of its order, or `null` while the order has not arrived. */
+  orden_compra?: ConciliacionOrdenCompra | null;
+}
+
 /** The receiver of an issued CFE (an e-Factura and its notes need a RUT, with its address and city). */
 export interface Receptor {
   tipo_documento: "RUT" | "CI" | "PASAPORTE" | "DNI" | "NIFE" | "OTRO";
@@ -447,6 +578,16 @@ export interface RetencionMes {
   importe: string;
 }
 
+/** The month's VAT return (contract 1.1.0-rc.9). While `pendiente`, what declaring it today would take. */
+export interface IvaMes {
+  estado: "pendiente" | "declarada" | "pagada";
+  /** VAT on sales minus VAT on purchases minus the VAT withheld; may be negative. */
+  neto: string;
+  a_pagar: string;
+  /** What carries to the next return. */
+  saldo_a_favor: string;
+}
+
 /** Where the books of a month stand (`GET /v1/lectura/mes`). */
 export interface LecturaMes {
   anio: number;
@@ -455,6 +596,7 @@ export interface LecturaMes {
   periodo_cerrado: boolean;
   comprobantes: ComprobantesMes;
   retenciones: RetencionMes[];
+  iva: IvaMes;
 }
 
 export interface MesTesoreria {
@@ -545,6 +687,8 @@ export interface ResultadoTesoreria {
   /** The books had similar movements: a person checks it was not registered twice. */
   revisar?: boolean;
   anulado?: boolean;
+  /** A stable link to it in the accountant's web app (contract 1.1.0-rc.10); `null` without one. */
+  enlace?: string | null;
 }
 
 export interface PartidaAbierta {
