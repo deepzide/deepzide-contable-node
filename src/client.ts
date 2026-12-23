@@ -19,6 +19,8 @@
 import { encode, queryValue, segment, stableKey, toBase64, utf8 } from "./encoding.js";
 import { ConnectorError, errorFor, TransportError } from "./errors.js";
 import type {
+  AccesoWeb,
+  AccesoWebEntrada,
   Acuse,
   BaseComparacion,
   CentroCosto,
@@ -230,6 +232,7 @@ export class ConnectorClient {
   readonly subscriptions: Subscriptions;
   readonly reading: Reading;
   readonly treasury: Treasury;
+  readonly webAccess: WebAccess;
   readonly #settings: Settings;
 
   /** @param shared internal: the settings and token of the client this one comes from (`forLegalEntity`). */
@@ -258,6 +261,7 @@ export class ConnectorClient {
     this.subscriptions = new Subscriptions(this);
     this.reading = new Reading(this);
     this.treasury = new Treasury(this);
+    this.webAccess = new WebAccess(this);
   }
 
   /** The same client (and token) with another default legal entity. */
@@ -667,6 +671,27 @@ export class Masters extends Resource {
   async mapUnits(mapeos: readonly MapeoUnidad[]): Promise<Record<string, unknown>[]> {
     const response = await this.client.request<Record<string, unknown>[]>("PUT", "v1/mapeos/unidades", {
       json: mapeos,
+      withLegalEntity: false,
+    });
+    return response.data;
+  }
+}
+
+/**
+ * `/v1/accesos-web` (scope `contable.acceso_web`): single sign-on into the accountant's web interface for a person
+ * already signed in to the ERP.
+ */
+export class WebAccess extends Resource {
+  /**
+   * A one-time URL that opens the web interface with the person's session (`url`, valid `expira_en` seconds). Every
+   * call gives a new ticket, so open it right away and never cache it. `NotFoundError` with `CUENTA_NO_ENCONTRADA`
+   * when no account of the organization has that email; `ConflictError` with `SIN_INTERFAZ_WEB` (the organization
+   * has no web address configured) or `EMBEBIDO_NO_HABILITADO` (`modo: "embebido"` and the credential has no
+   * origins to embed).
+   */
+  async create(acceso: AccesoWebEntrada): Promise<AccesoWeb> {
+    const response = await this.client.request<AccesoWeb>("POST", "v1/accesos-web", {
+      json: acceso,
       withLegalEntity: false,
     });
     return response.data;
