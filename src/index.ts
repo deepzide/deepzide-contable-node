@@ -45,6 +45,7 @@ export {
   Reading,
   Subscriptions,
   Treasury,
+  WebAccess,
 } from "./client.js";
 export { encode, stableKey } from "./encoding.js";
 export type { ConnectorErrorOptions, ErrorDeCampo } from "./errors.js";

@@ -155,6 +155,12 @@ result.emision.estado; // "solicitada": se emite en segundo plano
 - **Contabilidad:** una emisión aceptada entra sola a la contabilidad como venta. El ERP no necesita mandar esa factura aparte.
 - **Centro de costo:** `centro_costo_codigo` en la emisión o en cada línea (por ejemplo, el código de la obra). Cuando la DGI acepta el comprobante, cada línea de la venta queda en ese centro. Gana el de la línea, después el de la emisión y por último el del mapeo de `unidad_externa`. Un código desconocido o inactivo responde `ValidationError`. `DocumentoEntrada` y sus líneas aceptan el mismo campo.
 
+**Notas de crédito y débito:** `referencias` nombra el comprobante que corrigen. Si ese comprobante no lo emitió el servicio, conviene mandar también su `fecha` de emisión: algunos proveedores la exigen y, sin ella, la emisión responde `ValidationError`.
+
+```ts
+referencias: [{ tipo_comprobante: "111", serie: "A", numero: "626", fecha: "2026-06-08" }],
+```
+
 **e-Remito** (CFE 181), en cada entrega de mercadería. No lleva montos ni entra a la contabilidad:
 
 ```ts
@@ -289,6 +295,23 @@ remito.remito.orden_compra; // el cruce de su orden, o null si la orden todavía
 ```
 
 La factura del proveedor se vincula a la orden si la nombra en `referencias.orden_compra` al enviarla con `client.documents.create`, si una persona la vincula en el servicio, o si es la única orden abierta del proveedor en su moneda cuyo pendiente coincide con su neto. Cada vez que el cruce cambia, llega el evento `orden_compra.conciliada` con `ConciliacionOrdenCompra` en `datos`.
+
+### Abrir la interfaz web del contable
+
+Para una persona que ya inició sesión en el ERP (scope `contable.acceso_web`). El SDK pide una URL de un solo uso, y el ERP la abre enseguida en el navegador de la persona:
+
+```ts
+const acceso = await client.webAccess.create({
+  correo: usuario.email, // una cuenta activa del contable con acceso a la organización
+  destino: documento.enlace ?? undefined, // opcional: una ruta de la interfaz, por ejemplo un `enlace`
+});
+response.redirect(acceso.url); // desde el backend del ERP: el navegador la abre; dura `acceso.expira_en` segundos
+```
+
+- **Embebida:** con `modo: "embebido"` la interfaz va dentro de un iframe de la página del ERP, sin su barra lateral. Con `tema` toma el aspecto del ERP: colores `#rrggbb`, `fuente`, `radio`, `esquema` (`claro` u `oscuro`) y `densidad`. Un administrador del contable tiene que cargar los orígenes del ERP en la credencial; si no, responde `ConflictError` con `EMBEBIDO_NO_HABILITADO`.
+- **Cada llamada da un ticket nuevo:** no se guarda ni se reusa.
+- **Errores:** sin cuenta con ese correo, `NotFoundError` con `CUENTA_NO_ENCONTRADA`; sin la dirección de la interfaz configurada, `ConflictError` con `SIN_INTERFAZ_WEB`.
+- **Permisos:** lo que la persona puede hacer adentro lo deciden sus roles en el contable.
 
 ### Informar hechos del ERP
 

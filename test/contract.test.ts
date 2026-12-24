@@ -86,6 +86,9 @@ for (const name of [
   "ResultadoRemito",
   "InventarioCerrado",
   "EventoImportacion",
+  "AccesoWebEntrada",
+  "AccesoWeb",
+  "TemaErp",
 ]) {
   test(`${name} matches its schema`, () => {
     const schema = contract.components.schemas[name];
@@ -101,6 +104,7 @@ for (const [typed, name, field] of [
   ["DocumentoConciliado", "ConciliacionOrdenCompra", "documentos"],
   ["Merma", "InventarioCerrado", "mermas"],
   ["CostoFinal", "EventoImportacion", "costo_final"],
+  ["ReferenciaComprobante", "EmisionEntrada", "referencias"],
 ] as const) {
   test(`${typed} matches ${name}.${field}`, () => {
     const definition = contract.components.schemas[name]?.properties?.[field];

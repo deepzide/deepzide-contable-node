@@ -2,6 +2,13 @@
 
 Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versiones: [SemVer](https://semver.org/lang/es/).
 
+## 1.1.0-rc.14 (sin publicar)
+
+Contrato `contable-conector-v1` (`1.1.0-rc.14`). Equivale a `deepzide-contable` 1.1.0rc14 de Python. Compatible con 1.1.0-rc.12. Incluye lo del contrato `1.1.0-rc.13`, que no se publicó por separado.
+
+- `client.webAccess.create(acceso)` (`POST /v1/accesos-web`, scope `contable.acceso_web`): una URL de un solo uso que abre la interfaz web del contable con la sesión de la persona, en su pestaña o embebida en la página del ERP (`modo: "embebido"`, con `tema`). Tipos `AccesoWebEntrada`, `AccesoWeb`, `TemaErp` y `ColorTema`.
+- `fecha` (opcional) en `ReferenciaComprobante`: la fecha de emisión del comprobante que corrige una nota. Algunos proveedores de facturación la exigen cuando el servicio no emitió ese comprobante.
+
 ## 1.1.0-rc.12 (sin publicar)
 
 Contrato `contable-conector-v1` (`1.1.0-rc.12`). Equivale a `deepzide-contable` 1.1.0rc12 de Python. Compatible con 1.1.0-rc.8. Incluye lo de los contratos `1.1.0-rc.9` a `1.1.0-rc.11`, que no se publicaron por separado.

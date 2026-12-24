@@ -482,6 +482,11 @@ export interface ReferenciaComprobante {
   tipo_comprobante: string;
   serie: string;
   numero: string;
+  /**
+   * Issue date of the corrected voucher (contract 1.1.0-rc.14). Some providers need it when the service did not
+   * issue that voucher; when it did, the service takes it from the emission.
+   */
+  fecha?: Fecha;
 }
 
 /** `POST /v1/emisiones`: a CFE to issue through the legal entity's e-invoicing provider. */
@@ -704,4 +709,49 @@ export interface PartidaAbierta {
   saldo: string;
   emision: string;
   vencimiento: string;
+}
+
+/** A color of the ERP's look: `#rgb` or `#rrggbb`. */
+export type ColorTema = string;
+
+/**
+ * Only with `modo: "embebido"`: the ERP's look, so the web interface reads as part of it. Every key is optional; a
+ * missing one keeps the interface's own value.
+ */
+export interface TemaErp {
+  color_primario?: ColorTema;
+  color_texto_primario?: ColorTema;
+  color_fondo?: ColorTema;
+  color_superficie?: ColorTema;
+  color_texto?: ColorTema;
+  color_texto_secundario?: ColorTema;
+  color_borde?: ColorTema;
+  color_exito?: ColorTema;
+  color_advertencia?: ColorTema;
+  color_error?: ColorTema;
+  /** A CSS font list, like `Inter, sans-serif`. */
+  fuente?: string;
+  /** Border radius in pixels, 0 to 24. */
+  radio?: number;
+  esquema?: "claro" | "oscuro";
+  densidad?: "normal" | "compacta";
+}
+
+/** `POST /v1/accesos-web` (contract 1.1.0-rc.13): open the web interface for a person already signed in to the ERP. */
+export interface AccesoWebEntrada {
+  /** The person's email: an active account with access to the token's organization. */
+  correo: string;
+  /** A path of the web interface to open after signing in, starting with `/` (an `enlace`, for example). */
+  destino?: string;
+  /** `completo` (default): its own tab. `embebido`: inside an iframe of the ERP's page, with `tema`. */
+  modo?: "completo" | "embebido";
+  tema?: TemaErp;
+}
+
+/** A one-time URL: open it right away in the person's browser. */
+export interface AccesoWeb {
+  /** `{interface}/acceso?ticket={ticket}`. */
+  url: string;
+  /** Seconds the ticket lasts. */
+  expira_en: number;
 }

@@ -601,6 +601,54 @@ describe("emissions", () => {
     assert.deepEqual(printed, pdf);
     assert.equal(pending.codigo, "EMISION_NO_EMITIDA");
   });
+
+  test("a note names the voucher it corrects, with its date", async () => {
+    const { client, fake } = harness();
+    fake.answers.push(reply(202, { id: "em-4", estado: "solicitada" }));
+
+    await client.emissions.create({
+      tipo_comprobante: "112",
+      fecha_emision: "2026-12-22",
+      moneda: "UYU",
+      receptor: { tipo_documento: "RUT", documento: "207361370040", nombre: "Pepito 12" },
+      lineas: [{ descripcion: "Devolución", cantidad: 1, precio_unitario: "100.00", impuesto_codigo: "IVA_BASICO" }],
+      referencias: [{ tipo_comprobante: "111", serie: "B", numero: "77", fecha: "2026-06-08" }],
+      origen: { sistema: "uruframe", id_externo: "NC-1" },
+    });
+
+    assert.deepEqual(json(fake.api[0]).referencias, [
+      { tipo_comprobante: "111", serie: "B", numero: "77", fecha: "2026-06-08" },
+    ]);
+  });
+});
+
+describe("web access", () => {
+  test("asks a one-time URL without a legal entity", async () => {
+    const { client, fake } = harness();
+    fake.answers.push(reply(201, { url: "https://contable.test/acceso?ticket=t-1", expira_en: 60 }));
+
+    const access = await client.webAccess.create({
+      correo: "ana@uruframe.uy",
+      destino: "/enlace/documento/d-1",
+      modo: "embebido",
+      tema: { color_primario: "#0055aa", radio: 8, esquema: "oscuro" },
+    });
+
+    const [sent] = fake.api;
+    assert.deepEqual([sent?.method, sent?.url], ["POST", `${BASE}/v1/accesos-web`]);
+    assert.equal(sent?.headers["DZ-Razon-Social"], undefined);
+    assert.deepEqual(json(sent).tema, { color_primario: "#0055aa", radio: 8, esquema: "oscuro" });
+    assert.deepEqual(access, { url: "https://contable.test/acceso?ticket=t-1", expira_en: 60 });
+  });
+
+  test("an email without an account is a NotFoundError", async () => {
+    const { client, fake } = harness();
+    fake.answers.push(reply(404, { codigo: "CUENTA_NO_ENCONTRADA", detail: "No hay una cuenta con ese correo." }));
+
+    const missing = await rejection(client.webAccess.create({ correo: "nadie@uruframe.uy" }), NotFoundError);
+
+    assert.equal(missing.codigo, "CUENTA_NO_ENCONTRADA");
+  });
 });
 
 describe("encoding", () => {
